@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root { color-scheme: light; }
+body { margin: 0; }
+/* Layout: starting-point strip, then the graph canvas with a detail panel beside it (stacked on phones). */
+:root {
+  --bg: #f3f5f6; --panel: #ffffff; --fg: #14181c; --mute: #5b646d; --line: #d3d9de; --halo: #ffffff;
+  --accent: #0f6c7a; --warn: #a2620b; --warn-bg: #fbf1df; --flag: #c2410c;
+  --c-screen: #6b4fc2; --c-few: #2f9fa8; --c-core: #c98a1b; --c-shell: #4d63b8;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1215; --panel: #161a1e; --fg: #e6e9ec; --mute: #97a1aa; --line: #2b3137; --halo: #161a1e;
+  --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c;
+  --c-screen: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1215; --panel: #161a1e; --fg: #e6e9ec; --mute: #97a1aa; --line: #2b3137; --halo: #161a1e;
+  --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c;
+  --c-screen: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1440px; margin: 0 auto; padding-block: 24px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 18px; }
+h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 1.9rem); letter-spacing: -0.01em; text-wrap: balance; }
+h2 { margin: 0; font-size: 1.05rem; word-break: break-word; }
+p { margin: 0; }
+.mono { font-family: var(--mono); font-size: .9em; }
+.mute { color: var(--mute); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+header { display: grid; gap: 6px; }
+header p { max-width: 90ch; }
+
+/* starting point */
+.start { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.tier { padding: 12px 14px; display: grid; gap: 4px; align-content: start; border-right: 1px solid var(--line); min-width: 0; }
+.tier:nth-child(3) { border-right: 0; }
+.tier .t { font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tier .s { font-family: var(--mono); font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.tier.off .s { color: var(--mute); } .tier.on .s { color: var(--accent); }
+.tier.fallback { background: var(--warn-bg); } .tier.fallback .s { color: var(--warn); }
+.tier p { font-size: 13px; color: var(--mute); }
+.start-note { grid-column: 1 / -1; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.start-note b { color: var(--warn); }
+@media (max-width: 760px) { .start { grid-template-columns: 1fr; } .tier { border-right: 0; border-bottom: 1px solid var(--line); } }
+
+/* stage */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .stage { grid-template-columns: 1fr; } }
+.canvas { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.bar .grow { flex: 1 1 120px; }
+input[type=search] { font: 13px var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); width: 210px; max-width: 100%; }
+.btn { font: 12px var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+.btn.on { border-color: var(--flag); color: var(--flag); }
+.tog { display: inline-flex; gap: 6px; align-items: center; font: 12px var(--mono); color: var(--mute); cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg#web { display: block; width: 100%; height: min(76vh, 860px); min-height: 440px; cursor: grab; touch-action: none; }
+svg#web:active { cursor: grabbing; }
+.hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--mute); pointer-events: none; }
+
+/* graph marks */
+.node { cursor: pointer; }
+.node circle { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.n-feature circle.body { fill-opacity: .9; stroke: var(--fg); stroke-opacity: .7; }
+.n-feature.fallback circle.body { stroke-dasharray: 4 3; }
+.n-core circle.body { fill: var(--c-core); fill-opacity: .25; stroke: var(--c-core); }
+.n-shell circle.body { fill: var(--c-shell); fill-opacity: .25; stroke: var(--c-shell); }
+.n-ignored circle.body { fill: currentColor; fill-opacity: .08; stroke: currentColor; stroke-opacity: .5; stroke-dasharray: 2 3; }
+.n-file circle.body { stroke: var(--panel); stroke-width: 1; }
+.n-file.cat-screen circle.body { fill: var(--c-screen); }
+.n-file.cat-few circle.body { fill: var(--c-few); }
+circle.flagring { fill: none; stroke: var(--flag); stroke-width: 2; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+.badge-bg { fill: var(--flag); }
+.badge-t { fill: #fff; font: 600 calc(10px / var(--k, 1)) var(--mono); stroke: none; text-anchor: middle; pointer-events: none; }
+.node.sel circle.body { stroke: var(--accent) !important; stroke-width: 3.5 !important; stroke-dasharray: none !important; }
+.link { fill: none; vector-effect: non-scaling-stroke; }
+.l-share { stroke: var(--mute); stroke-opacity: .45; cursor: pointer; }
+.l-renders { stroke: var(--fg); stroke-opacity: .32; stroke-width: 1; }
+.l-calls_hook { stroke: var(--fg); stroke-opacity: .32; stroke-width: 1; stroke-dasharray: 1 3; stroke-linecap: round; }
+.l-imports { stroke: var(--fg); stroke-opacity: .2; stroke-width: 1; stroke-dasharray: 5 3; }
+.l-also { stroke: var(--c-few); stroke-opacity: .55; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.l-tofeat { stroke: var(--mute); stroke-opacity: .25; }
+.l-core { stroke: var(--c-core); stroke-opacity: .18; }
+svg.focus .link { stroke-opacity: .06; }
+svg.focus .node { opacity: .25; }
+svg.focus .node.hot, svg.focus .link.hot { opacity: 1; stroke-opacity: .9; }
+.node { transition: opacity .2s ease-in-out; }
+.link { transition: opacity .2s ease-in-out, stroke-opacity .2s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .node, .link { transition: none; } }
+svg.flagmode .n-file:not(.flagged) { opacity: .3; }
+.hull { fill-opacity: .08; stroke-opacity: .55; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
+.hull.fallback { stroke-dasharray: 6 4; }
+text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: var(--halo); stroke-linejoin: round; pointer-events: none; text-anchor: middle; }
+.t-feat { font-size: calc(13px / var(--k, 1)); font-weight: 700; stroke-width: calc(4px / var(--k, 1)); }
+.t-sub { font-size: calc(10.5px / var(--k, 1)); fill: var(--mute); font-family: var(--mono); stroke-width: calc(3px / var(--k, 1)); }
+.t-hull { font-size: calc(15px / var(--k, 1)); font-weight: 700; stroke-width: calc(5px / var(--k, 1)); }
+.t-file { font-size: calc(10px / var(--k, 1)); font-family: var(--mono); stroke-width: calc(3px / var(--k, 1)); }
+.t-screen { font-size: calc(11px / var(--k, 1)); font-weight: 600; stroke-width: calc(3px / var(--k, 1)); }
+.t-edge { font-size: calc(10px / var(--k, 1)); font-family: var(--mono); fill: var(--mute); stroke-width: calc(3px / var(--k, 1)); }
+
+/* panel */
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 12px; min-width: 0; max-height: min(86vh, 960px); overflow: auto; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.kv dt { color: var(--mute); } .kv dd { margin: 0; text-align: right; font-family: var(--mono); font-size: 12px; word-break: break-word; }
+.badge { display: inline-block; font-family: var(--mono); font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.badge.fb { color: var(--warn); } .badge.cfg { color: var(--accent); } .badge.flag { color: var(--flag); }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
+.list button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; font-family: var(--mono); font-size: 12px; padding: 3px 6px; border-radius: 4px; word-break: break-all; }
+.list button:hover, .list button:focus-visible { background: var(--bg); outline: none; }
+.list .cnt { color: var(--mute); float: right; margin-left: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { font: 12px var(--mono); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+.sub { font-size: 12px; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; font-family: var(--mono); }
+.flagbox { border: 1px dashed var(--flag); border-radius: 6px; padding: 8px 10px; font-size: 13px; display: grid; gap: 4px; }
+.flagbox b { color: var(--flag); }
+.legend { display: grid; gap: 6px; font-size: 13px; }
+.lg { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; }
+.lg svg { display: block; }
+.note { font-size: 12px; color: var(--mute); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow" id="eyebrow">feature web</div>
+    <h1 id="title">Feature map</h1>
+    <p class="mute">Features are nodes; a line means two features share files that at most one other feature uses. Click a feature to open it into its screens and files, with the real links between them. Open several to see how they touch.</p>
+  </header>
+
+  <section class="start" id="start" aria-label="What this map was built from"></section>
+
+  <div class="stage">
+    <div class="canvas">
+      <div class="bar">
+        <input type="search" id="q" placeholder="Find a file…" aria-label="Find a file">
+        <button class="btn" id="flags" type="button" aria-pressed="false">Cluster check</button>
+        <label class="tog"><input type="checkbox" id="spokes"> core links</label>
+        <span class="grow"></span>
+        <button class="btn" id="collapse" type="button">Close all</button>
+        <button class="btn" id="fit" type="button">Fit</button>
+      </div>
+      <svg id="web" role="img" aria-label="Graph of the app's features; each opens into its screens and files"></svg>
+      <div class="hint">Click a feature to open it · scroll to zoom · drag to pan · drag a node to move it</div>
+    </div>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+</div>
+
+<script id="appxray-data" type="application/json">__APPXRAY_DATA__</script>
+<script>/*__D3__*/</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById("appxray-data").textContent);
+  const $ = id => document.getElementById(id);
+  const h = (tag, attrs = {}, ...kids) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+      else if (k === "class") el.className = v; else el.setAttribute(k, v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return el;
+  };
+  const fmt = n => n.toLocaleString("en-US");
+  const base = p => p.split("/").pop();
+  const short = p => /^index\./.test(base(p)) ? p.split("/").slice(-2).join("/") : base(p);
+  const isFallback = f => f.fallback;
+  const FLAGS = D.check.flags;
+
+  $("eyebrow").textContent = `appxray feature map · ${D.repo}${D.commit ? " @ " + D.commit : ""}`;
+  $("title").textContent = `${D.repo} feature map`;
+
+  // ---------------------------------------------------------------- starting point strip
+  const S = D.start, nFb = D.features.filter(isFallback).length;
+  const nOnt = D.features.filter(f => f.source === "ontology").length;
+  const nCfg = D.features.length - nFb - nOnt;
+  const tier = (cls, title, status, text) => h("div", { class: "tier " + cls },
+    h("div", { class: "t" }, title, h("span", { class: "s" }, status)), h("p", {}, text));
+  const fbText = S.grouping === "similarity"
+    ? `${S.router.screens} screens found, but none has a URL, so screens that reach the same files are grouped. Dashed outline.`
+    : `${S.router.screens} screens found by the router (${S.router.frameworks.join(", ") || "none detected"}), grouped by the first part of their URL. Dashed outline.`;
+  $("start").append(
+    tier(S.ontology.found ? "on" : "off", "1 · Feature ontology", S.ontology.found ? `${nOnt} features` : "not found",
+      S.ontology.found
+        ? `From ${S.ontology.files.join(", ")}.` + (S.ontology.unmatched.length ? ` Named but matched no screen: ${S.ontology.unmatched.join(", ")}.` : "")
+        : "No catalog-info.yaml with Feature entries. This is the preferred start: the people who know the product name the features. `appxray catalog` writes a draft to edit."),
+    tier(nCfg ? "on" : "off", "2 · Entry points and groups you set", nCfg ? `${nCfg} features` : "none",
+      nCfg ? `From .appxray/config.toml${S.entry_points.count ? ": " + S.entry_points.files.map(short).join(", ") : ""}. Solid outline.` : "No extra entry points or groups in .appxray/config.toml."),
+    tier(nFb ? "fallback" : "off", "3 · Fallback", `${nFb} features`, fbText),
+    h("div", { class: "start-note" }, nFb
+      ? [h("b", {}, nFb === D.features.length ? "This whole map is fallback. " : `${nFb} of ${D.features.length} features are fallback. `),
+         "They come from URL grouping, not from a feature list anyone wrote. Name features in catalog-info.yaml to replace them."]
+      : "Every feature comes from the ontology or your config.")
+  );
+
+  // ---------------------------------------------------------------- indexes
+  const F = Object.fromEntries(D.features.map(f => [f.name, f]));
+  const owner = {};           // path -> feature name, for files only one feature uses
+  const screenOf = {};        // path -> feature name, for screen files
+  D.features.forEach(f => {
+    Object.values(f.own).flat().forEach(p => owner[p] = f.name);
+    f.screens.forEach(s => { screenOf[s.file] = f.name; });
+  });
+  const flagsBy = {};
+  for (const [p, v] of Object.entries(FLAGS)) (flagsBy[v.feature] ||= []).push(p);
+  const colorOf = {};
+  [...D.features].sort((a, b) => b.used - a.used).forEach((f, i) =>
+    colorOf[f.name] = d3.hsl((i * 137.508) % 360, 0.55, 0.52).formatHex());
+  const idOf = Object.fromEntries(D.features.map(f => [f.id, f.name]));
+  const nodeR = f => 6 + 0.9 * Math.sqrt(f.used);
+
+  // ---------------------------------------------------------------- state and graph build
+  const open = new Set();
+  const cache = new Map();    // node id -> node object, so positions survive rebuilds
+  let nodes = [], links = [], hulls = [], adj = new Map();
+  const getNode = (id, init) => { let n = cache.get(id); if (!n) { n = { id, ...init() }; cache.set(id, n); } return n; };
+
+  // An open feature keeps a small hub node (its links to closed features stay on it) and shows its screens and the
+  // files only it uses around the hub. A file shared by 2-3 features appears once at least two of them are open.
+  function build() {
+    const vis = new Map();
+    const add = n => vis.set(n.id, n);
+    for (const f of D.features) {
+      const hub = getNode("F:" + f.name, () => ({ kind: "feature", f, name: f.name }));
+      hub.open = open.has(f.name); hub.r = hub.open ? 9 : nodeR(f);
+      if (hub.open && hub.fx == null && hub.x != null) { hub.fx = hub.x; hub.fy = hub.y; }   // an open feature stays put
+      if (!hub.open && hub.pinned !== true) { hub.fx = null; hub.fy = null; }
+      add(hub);
+      if (!hub.open) continue;
+      const seed = () => ({ x: (hub.x ?? 0) + (Math.random() - .5) * 60, y: (hub.y ?? 0) + (Math.random() - .5) * 60 });
+      const files = [...f.screens.map(s => s.file), ...Object.values(f.own).flat()];
+      for (const p of Object.values(f.shared).flat()) if ((D.used_by[p] || []).filter(u => open.has(u)).length >= 2) files.push(p);
+      hub.nfiles = new Set(files).size;
+      for (const p of new Set(files)) {
+        const cat = screenOf[p] ? "screen" : owner[p] ? "own" : "few";
+        add(getNode("P:" + p, () => ({ kind: "file", path: p, name: short(p), cat, home: owner[p] || screenOf[p] || null,
+          r: cat === "screen" ? 7 : 4.5, ...seed() })));
+      }
+    }
+    add(getNode("C:core", () => ({ kind: "core", name: "Shared core", r: 6 + 0.9 * Math.sqrt(Object.keys(D.core_users).length) })));
+    add(getNode("C:shell", () => ({ kind: "shell", name: "App shell", r: 6 + 0.9 * Math.sqrt(D.counts.shell || 0) })));
+    if (D.ignored.length) add(getNode("C:ignored", () => ({ kind: "ignored", name: "Ignored screens", r: 6 + 0.9 * Math.sqrt(D.counts["ignored screens only"] || 0) })));
+    nodes = [...vis.values()];
+
+    links = [];
+    for (const l of D.links) links.push({ source: "F:" + idOf[l.a], target: "F:" + idOf[l.b], type: "share", n: l.n, l });
+    const agg = new Map();
+    for (const [a, b, kind] of D.edges) {
+      const va = vis.has("P:" + a), vb = vis.has("P:" + b);
+      if (va && vb) { links.push({ source: "P:" + a, target: "P:" + b, type: kind }); continue; }
+      const fa = owner[a] || screenOf[a], fb = owner[b] || screenOf[b];
+      if (va && fb && fa && fa !== fb && open.has(fa) && !open.has(fb)) { const k = fa + "|" + fb; agg.set(k, (agg.get(k) || 0) + 1); }
+    }
+    for (const [k, n] of agg) { const [s, t] = k.split("|"); links.push({ source: "F:" + s, target: "F:" + t, type: "tofeat", n }); }
+    if ($("spokes").checked) for (const f of D.features) links.push({ source: "F:" + f.name, target: "C:core", type: "core", n: f.appwide });
+    hulls = [...open].map(name => ({ name, f: F[name] }));
+    adj = new Map(nodes.map(n => [n.id, new Set()]));
+    for (const l of links) { adj.get(l.source)?.add(l.target); adj.get(l.target)?.add(l.source); }
+  }
+
+  // ---------------------------------------------------------------- svg
+  const svg = d3.select("#web");
+  const defs = svg.append("defs");
+  defs.append("marker").attr("id", "arr").attr("viewBox", "0 0 10 10").attr("refX", 10).attr("refY", 5)
+    .attr("markerWidth", 5).attr("markerHeight", 5).attr("orient", "auto")
+    .append("path").attr("d", "M0,0 L10,5 L0,10 z").attr("fill", "currentColor");
+  const vp = svg.append("g");
+  const gHull = vp.append("g"), gLink = vp.append("g"), gEdgeLbl = vp.append("g"), gNode = vp.append("g"), gHullLbl = vp.append("g");
+  let K = 1;
+  const zoom = d3.zoom().scaleExtent([0.08, 12]).on("zoom", e => {
+    vp.attr("transform", e.transform); K = e.transform.k; svg.node().style.setProperty("--k", K); labelVis();
+  });
+  svg.call(zoom).on("dblclick.zoom", null);
+
+  const only = (force, keep) => { const init = force.initialize; force.initialize = (ns, ...a) => init.call(force, ns.filter(keep), ...a); return force; };
+  const sim = d3.forceSimulation().alphaDecay(0.03).velocityDecay(0.35)
+    .force("link", d3.forceLink().id(d => d.id)
+      .distance(l => l.type === "share" ? l.source.r + l.target.r + 60 + 120 / Math.sqrt(l.n) + (l.source.open || l.target.open ? 240 : 0) : l.type === "core" ? 260 : l.type === "also" ? 90 : l.type === "tofeat" ? 140 : 26)
+      .strength(l => l.type === "share" ? Math.min(.5, .05 + l.n / 50) : l.type === "core" ? 0.02 : l.type === "also" ? .15 : l.type === "tofeat" ? .02 : .25))
+    .force("charge", only(d3.forceManyBody().strength(d => d.open ? -60 : -420).distanceMax(1200), d => d.kind !== "file"))
+    .force("fcharge", only(d3.forceManyBody().strength(-30).distanceMax(70), d => d.kind === "file"))   // files push only nearby files
+    .force("collide", d3.forceCollide(d => d.r + (d.kind === "file" ? 2 : d.open ? 4 : 18)))
+    .force("x", d3.forceX(0).strength(d => d.kind === "file" ? 0.004 : 0.04))
+    .force("y", d3.forceY(0).strength(d => d.kind === "file" ? 0.004 : 0.04))
+    .force("bubble", alpha => {             // an open feature owns a circle: its files stay in, everything else stays out
+      const hubs = nodes.filter(n => n.open);
+      for (const H of hubs) {
+        const R = H.R = 40 + 10 * Math.sqrt(H.nfiles || 1);
+        for (const n of nodes) {
+          if (n === H) continue;
+          const dx = n.x - H.x, dy = n.y - H.y, d = Math.hypot(dx, dy) || 1;
+          if (n.home === H.name) {
+            if (d > R - n.r) { const k = (d - R + n.r) / d * alpha * 0.6; n.vx -= dx * k; n.vy -= dy * k; }
+            else { n.vx -= dx * alpha * 0.05; n.vy -= dy * alpha * 0.05; }
+            if (n.fx == null) {             // hard edge: other features' push can no longer shove files out of the circle
+              const hx = H.fx ?? H.x, hy = H.fy ?? H.y, lim = R - n.r - 4, keep = 1 - sim.velocityDecay();
+              const px = n.x + n.vx * keep - hx, py = n.y + n.vy * keep - hy, pd = Math.hypot(px, py);
+              if (pd > lim) { const s = lim / pd; n.vx = (hx + px * s - n.x) / keep; n.vy = (hy + py * s - n.y) / keep; }
+            }
+          } else if (n.kind !== "file" || (n.home && n.home !== H.name)) {
+            const min = R + (n.open ? n.R || 0 : n.r) + (n.kind === "file" ? 24 : 44);   // 44: room for the name under a feature
+            if (d < min) { const k = (min - d) / d * alpha * 0.8; n.vx += dx * k; n.vy += dy * k; }
+            if (n.kind !== "file" && n.fx == null) {     // hard edge: a closed feature never sits on an open one's circle
+              const hx = H.fx ?? H.x, hy = H.fy ?? H.y, keep = 1 - sim.velocityDecay();
+              const px = n.x + n.vx * keep - hx, py = n.y + n.vy * keep - hy, pd = Math.hypot(px, py) || 1;
+              if (pd < min) { const s = min / pd; n.vx = (hx + px * s - n.x) / keep; n.vy = (hy + py * s - n.y) / keep; }
+            }
+          }
+        }
+      }
+    })
+    .on("tick", ticked);
+
+  let linkSel, nodeSel, hullSel, hullLbl, edgeLbl;
+  function render() {
+    build();
+    linkSel = gLink.selectAll("line").data(links, l => (l.source.id || l.source) + ">" + (l.target.id || l.target) + l.type)
+      .join("line").attr("class", l => "link l-" + l.type)
+      .attr("stroke-width", l => l.type === "share" ? 1 + Math.sqrt(l.n) * 1.3 : l.type === "tofeat" ? Math.min(4, .6 + Math.sqrt(l.n) * .5) : l.type === "core" ? 1 + l.n / 200 : null)
+      .attr("marker-end", l => ["renders", "calls_hook", "imports"].includes(l.type) ? "url(#arr)" : null)
+      .style("color", "var(--mute)");
+    linkSel.selectAll("title").data(l => [l]).join("title").text(l => linkTitle(l));
+    linkSel.on("click", (e, l) => { e.stopPropagation(); if (l.type === "share") showLink(l.l); });
+
+    const strong = links.filter(l => l.type === "share" && l.n >= 5);
+    edgeLbl = gEdgeLbl.selectAll("text").data(strong, l => l.source + ">" + l.target).join("text").attr("class", "t-edge").text(l => l.n);
+
+    nodeSel = gNode.selectAll("g.node").data(nodes, d => d.id).join(enter => {
+      const g = enter.append("g");
+      g.append("circle").attr("class", "body");
+      return g;
+    });
+    nodeSel.attr("class", d => "node n-" + d.kind + (d.kind === "feature" && isFallback(d.f) ? " fallback" : "") + (d.open ? " open" : "") +
+      (d.kind === "file" ? " cat-" + d.cat + (FLAGS[d.path] ? " flagged" : "") : ""));
+    nodeSel.select("circle.body").attr("r", d => d.r)
+      .style("fill", d => d.kind === "feature" ? colorOf[d.name] : d.kind === "file" && d.cat === "own" ? colorOf[d.home] : null);
+    nodeSel.selectAll("circle.flagring").data(d => d.kind === "file" && FLAGS[d.path] ? [d] : []).join("circle").attr("class", "flagring").attr("r", d => d.r + 3.5);
+    nodeSel.selectAll("g.badge").data(d => d.kind === "feature" && !d.open && flagsBy[d.name] ? [d] : []).join(enter => {
+      const g = enter.append("g").attr("class", "badge");
+      g.append("circle").attr("class", "badge-bg"); g.append("text").attr("class", "badge-t").attr("dy", "0.35em");
+      return g;
+    }).attr("transform", d => `translate(${d.r * .72},${-d.r * .72})`)
+      .call(g => { g.select("circle").attr("r", 8); g.select("text").text(d => flagsBy[d.name].length); });
+    nodeSel.selectAll("text.lbl").data(d => [d]).join("text")
+      .attr("class", d => "lbl " + (d.kind === "file" ? (d.cat === "screen" ? "t-screen" : "t-file") : "t-feat"))
+      .attr("dy", d => d.kind === "file" ? (d.cat === "screen" ? -(d.r + 5) : -(d.r + 3)) : d.r + 15)
+      .text(d => d.kind === "file" ? (d.cat === "screen" ? screenName(d.path) : d.name) : d.name);
+    nodeSel.selectAll("text.nsub").data(d => d.kind === "file" ? [] : [d]).join("text").attr("class", "nsub t-sub").attr("dy", d => d.r + 28)
+      .text(d => d.kind === "feature" ? `${fmt(d.f.used)} files` : d.kind === "core" ? `${fmt(Object.keys(D.core_users).length)} files used by 4+` : d.kind === "ignored" ? `${D.ignored.length} screen${D.ignored.length === 1 ? "" : "s"}` : `${fmt(D.counts.shell || 0)} files`);
+    nodeSel.selectAll("title").data(d => [d]).join("title").text(d => d.path || d.name);
+    nodeSel.on("click", (e, d) => { e.stopPropagation(); clickNode(d); })
+      .on("mouseenter", (e, d) => hover(d)).on("mouseleave", () => hover(null))
+      .call(d3.drag().on("start", (e, d) => { if (!e.active) sim.alphaTarget(.2).restart(); d.fx = d.x; d.fy = d.y; })
+        .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
+        .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); if (!d.open) { d.fx = null; d.fy = null; } }));
+
+    hullSel = gHull.selectAll("path").data(hulls, d => d.name).join("path")
+      .attr("class", d => "hull" + (isFallback(d.f) ? " fallback" : ""))
+      .style("fill", d => colorOf[d.name]).style("stroke", d => colorOf[d.name])
+      .on("click", (e, d) => { e.stopPropagation(); select(cache.get("F:" + d.name), d.name); });
+    hullLbl = gHullLbl.selectAll("text").data(hulls, d => d.name).join("text").attr("class", "t-hull")
+      .text(d => d.name + (isFallback(d.f) ? "  (fallback)" : ""));
+
+    sim.nodes(nodes); sim.force("link").links(links);
+    sim.stop().alpha(0.9);                    // settle now, so what appears is the finished layout
+    for (let i = 0; i < 320; i++) sim.tick();
+    ticked();
+    sim.alpha(0.02).restart();
+    labelVis();
+  }
+  const screenName = p => { const f = F[screenOf[p]]; const s = f?.screens.find(s => s.file === p); return s ? (s.route.includes("/") ? short(s.route) : s.route) : short(p); };
+  function linkTitle(l) {
+    if (l.type === "tofeat") return `${l.source.name || l.source} files use ${l.n} file${l.n === 1 ? "" : "s"} that only ${l.target.name || l.target} uses`;
+    const nm = x => (typeof x === "object" ? (x.path || x.name) : x).replace(/^[A-Z]:/, "");
+    if (l.type === "share") return `${nm(l.source)} ↔ ${nm(l.target)}: ${l.n} shared files`;
+    if (l.type === "tofeat") return `${nm(l.source)} → ${nm(l.target)}: ${l.n} link${l.n === 1 ? "" : "s"} into that feature's files`;
+    if (l.type === "also") return `${nm(l.source)} is also used by ${nm(l.target)}`;
+    if (l.type === "core") return `${nm(l.source)} uses ${l.n} shared-core files`;
+    return `${nm(l.source)} ${l.type === "renders" ? "renders" : l.type === "calls_hook" ? "calls a hook from" : "imports"} ${nm(l.target)}`;
+  }
+
+  function hullPath(d) {
+    const pts = [];
+    for (const n of nodes) if (n.home === d.name || n.id === "F:" + d.name) for (let a = 0; a < 6.28; a += 1.05) pts.push([n.x + Math.cos(a) * (n.r + 12), n.y + Math.sin(a) * (n.r + 12)]);
+    if (pts.length < 3) return null;
+    d.hull = d3.polygonHull(pts);
+    return d3.line().curve(d3.curveCatmullRomClosed.alpha(0.6))(d.hull);
+  }
+  function ticked() {
+    linkSel.each(function (l) {
+      const a = l.source, b = l.target, dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+      const arrow = ["renders", "calls_hook", "imports"].includes(l.type);
+      d3.select(this).attr("x1", a.x + dx / L * a.r).attr("y1", a.y + dy / L * a.r)
+        .attr("x2", b.x - dx / L * (b.r + (arrow ? 2 : 0))).attr("y2", b.y - dy / L * (b.r + (arrow ? 2 : 0)));
+    });
+    edgeLbl.attr("x", l => (l.source.x + l.target.x) / 2).attr("y", l => (l.source.y + l.target.y) / 2);
+    nodeSel.attr("transform", d => `translate(${d.x},${d.y})`);
+    hullSel.attr("d", hullPath);
+    hullLbl.attr("x", d => d.hull ? d3.mean(d.hull, p => p[0]) : 0).attr("y", d => d.hull ? d3.min(d.hull, p => p[1]) - 8 / K : 0);
+  }
+  function labelVis() {
+    if (!nodeSel) return;
+    nodeSel.selectAll("text.lbl, text.nsub").style("display", d => d.open ? "none" : d.kind !== "file" || d.cat === "screen" || K > 1.7 || d === selected ? null : "none");
+    edgeLbl?.style("display", K > 0.35 ? null : "none");
+  }
+
+  // ---------------------------------------------------------------- interaction
+  let selected = null;
+  let hoverOff = 0;
+  function hover(d) {                       // leaving waits a moment, so moving between nodes does not flash
+    const s = svg.node();
+    clearTimeout(hoverOff);
+    if (!d) { hoverOff = setTimeout(() => { s.classList.remove("focus"); nodeSel.classed("hot", false); linkSel.classed("hot", false); }, 120); return; }
+    const nb = adj.get(d.id) || new Set();
+    s.classList.add("focus");
+    nodeSel.classed("hot", n => n === d || nb.has(n.id));
+    linkSel.classed("hot", l => l.source === d || l.target === d);
+  }
+  function clickNode(d) {
+    if (d.kind === "feature" && !open.has(d.name)) { open.add(d.name); render(); select(d, d.name); fitFeature(d.name); return; }
+    select(d, d.kind === "feature" ? d.name : null);
+  }
+  function select(d, featureName) {
+    selected = d;
+    nodeSel?.classed("sel", n => n === d);
+    labelVis();
+    if (featureName) return panelFeature(F[featureName]);
+    if (!d) return panelOverview();
+    if (d.kind === "file") return panelFile(d.path);
+    if (d.kind === "ignored") return panelIgnored();
+    return panelCore(d.kind);
+  }
+  function centerOn(x, y, k) {
+    const r = svg.node().getBoundingClientRect();
+    svg.transition().duration(600).call(zoom.transform, d3.zoomIdentity.translate(r.width / 2 - k * x, r.height / 2 - k * y).scale(k));
+  }
+  function fitFeature(name, ms = 600) {
+    const ns = nodes.filter(n => n.home === name || n.id === "F:" + name);
+    const r = svg.node().getBoundingClientRect();
+    const x0 = d3.min(ns, n => n.x) - 60, x1 = d3.max(ns, n => n.x) + 60, y0 = d3.min(ns, n => n.y) - 60, y1 = d3.max(ns, n => n.y) + 60;
+    const k = Math.min(r.width / (x1 - x0), r.height / (y1 - y0), 3);
+    svg.transition().duration(ms).call(zoom.transform, d3.zoomIdentity.translate(r.width / 2 - k * (x0 + x1) / 2, r.height / 2 - k * (y0 + y1) / 2).scale(k));
+  }
+  function fit(ms = 600) {
+    const r = svg.node().getBoundingClientRect();
+    const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+    const x0 = d3.min(xs) - 80, x1 = d3.max(xs) + 80, y0 = d3.min(ys) - 60, y1 = d3.max(ys) + 80;
+    const k = Math.min(r.width / (x1 - x0), r.height / (y1 - y0), 2);
+    svg.transition().duration(ms).call(zoom.transform, d3.zoomIdentity.translate(r.width / 2 - k * (x0 + x1) / 2, r.height / 2 - k * (y0 + y1) / 2).scale(k));
+  }
+  function openFor(path) {
+    const names = owner[path] || screenOf[path] ? [owner[path] || screenOf[path]] : (D.used_by[path] || []).length <= 3 ? D.used_by[path] || [] : [];
+    if (!names.length) return null;
+    if (names.some(n => !open.has(n))) { names.forEach(n => open.add(n)); render(); }
+    return cache.get("P:" + path);
+  }
+  function goFile(path) {
+    const n = openFor(path);
+    if (!n) { panelFile(path); return; }
+    select(n);
+    setTimeout(() => centerOn(n.x, n.y, Math.max(K, 2.2)), 450);
+  }
+
+  // ---------------------------------------------------------------- panel
+  const P = () => { const p = $("panel"); p.replaceChildren(); return p; };
+  const fileBtn = (p, extra) => h("li", {}, h("button", { type: "button", on: { click: () => goFile(p) } }, extra != null ? h("span", { class: "cnt" }, extra) : null, p));
+  const featBtn = name => h("button", { type: "button", on: { click: () => { const n = cache.get("F:" + name); if (!open.has(name)) clickNode(n); else select(null, name); } } }, name);
+  function flagBox(p) {
+    const v = FLAGS[p]; if (!v) return null;
+    return h("div", { class: "flagbox" }, h("div", {}, h("b", {}, "Check: "), `imports cluster with ${v.suggests}.`),
+      h("div", { class: "note" }, `Its import cluster holds ${v.n} of ${v.of} feature-owned files from ${v.suggests}. The file stays in ${v.feature}; review whether it belongs there.`));
+  }
+  function panelOverview() {
+    const p = P();
+    const L = (svgInner, text) => h("div", { class: "lg" }, (() => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", "30"); s.setAttribute("height", "14"); s.innerHTML = svgInner; return s; })(), h("span", {}, text));
+    p.append(h("div", { class: "sub" }, "overview"), h("h2", {}, `${D.features.length} features, ${D.links.length} links`),
+      h("dl", { class: "kv" },
+        h("dt", {}, "app files"), h("dd", {}, fmt(D.files_total)),
+        ...[["feature", "used by 1 feature"], ["few", "used by 2–3"], ["app-wide", "used by 4+ (shared core)"], ["shell", "app shell"], ["ignored screens only", "ignored screens only"], ["not found", "reached by nothing"]]
+          .flatMap(([k, t]) => [h("dt", {}, t), h("dd", {}, fmt(D.counts[k] || 0))])),
+      h("div", { class: "sub" }, "legend"),
+      h("div", { class: "legend" },
+        L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-opacity=".7"/>', "feature from your ontology or config"),
+        L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-dasharray="3 2" stroke-opacity=".7"/>', "feature from the URL fallback"),
+        L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".5" stroke-width="3"/>', "features share files (number = how many)"),
+        L('<circle cx="15" cy="7" r="5" fill="var(--c-screen)"/>', "screen"),
+        L('<circle cx="15" cy="7" r="4" fill="#7a9"/>', "file only this feature uses (feature colour)"),
+        L('<circle cx="15" cy="7" r="4" fill="var(--c-few)"/>', "file shared with 1–2 other features"),
+        L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".5"/>', "renders"),
+        L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".6" stroke-dasharray="1 3" stroke-linecap="round"/>', "calls a hook from"),
+        L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".5" stroke-dasharray="5 3"/>', "imports"),
+        L('<circle cx="15" cy="7" r="5.5" fill="none" stroke="var(--flag)" stroke-width="2" stroke-dasharray="3 2"/>', "cluster check: imports suggest another feature")),
+      h("div", { class: "sub" }, "cluster check"),
+      h("p", { class: "note" }, `${Object.keys(FLAGS).length} of ${fmt(D.counts.feature)} feature-owned files are flagged. Method: Louvain clusters (resolution ${D.check.params.resolution}, seed ${D.check.params.seed}) over the ${fmt(D.check.files)} files used by 1–3 features and their ${fmt(D.check.edges)} links. A cluster belongs to a feature when that feature owns at least ${D.check.params.min_owned} of its files and at least half of its owned files. A file is flagged when its cluster belongs to a different feature. Flags are for review only: nothing is moved.`),
+      h("div", { class: "sub" }, "strongest links"),
+      h("ul", { class: "list" }, [...D.links].sort((a, b) => b.n - a.n).slice(0, 8).map(l =>
+        h("li", {}, h("button", { type: "button", on: { click: () => showLink(l) } }, h("span", { class: "cnt" }, `${l.n} files`), `${idOf[l.a]} ↔ ${idOf[l.b]}`)))));
+  }
+  function panelFeature(f) {
+    const p = P(), isOpen = open.has(f.name);
+    p.append(h("div", { class: "sub" }, "feature"), h("h2", {}, f.name),
+      h("div", {}, h("span", { class: "badge " + (isFallback(f) ? "fb" : "cfg") }, isFallback(f) ? `fallback · ${f.source}` : `from ${f.source}`), f.url ? h("span", { class: "mono mute" }, "  " + f.url) : null),
+      ...(f.description ? [h("p", { class: "mute" }, f.description)] : []),
+      h("div", { class: "chips" }, h("button", { type: "button", on: { click: () => { if (isOpen) open.delete(f.name); else open.add(f.name); render(); panelFeature(f); } } }, isOpen ? "Close this feature" : "Open into files")),
+      h("dl", { class: "kv" },
+        h("dt", {}, "screens"), h("dd", {}, f.screens.length),
+        h("dt", {}, "files used, total"), h("dd", {}, fmt(f.used)),
+        h("dt", {}, "only this feature"), h("dd", {}, fmt(Object.values(f.own).flat().length)),
+        h("dt", {}, "shared with 1–2 others"), h("dd", {}, fmt(Object.values(f.shared).flat().length)),
+        h("dt", {}, "from the shared core (4+)"), h("dd", {}, fmt(f.appwide)),
+        h("dt", {}, "flagged by cluster check"), h("dd", {}, (flagsBy[f.name] || []).length)));
+    if (flagsBy[f.name]) p.append(h("div", { class: "sub" }, "flagged files"), h("ul", { class: "list" }, flagsBy[f.name].map(x => fileBtn(x, "→ " + FLAGS[x].suggests))));
+    const nb = D.links.filter(l => idOf[l.a] === f.name || idOf[l.b] === f.name).sort((a, b) => b.n - a.n);
+    if (nb.length) p.append(h("div", { class: "sub" }, "connected features"), h("ul", { class: "list" },
+      nb.map(l => h("li", {}, h("button", { type: "button", on: { click: () => showLink(l) } }, h("span", { class: "cnt" }, `${l.n} files`), idOf[l.a] === f.name ? idOf[l.b] : idOf[l.a])))));
+    p.append(h("div", { class: "sub" }, "screens"), h("ul", { class: "list" }, f.screens.map(s => fileBtn(s.file, s.route.includes("/") ? null : s.route))));
+  }
+  function panelFile(path) {
+    const p = P(), users = D.used_by[path] || [];
+    const cat = screenOf[path] ? "screen" : owner[path] ? "only one feature uses it" : users.length <= 3 ? `shared by ${users.length} features` : "shared core";
+    p.append(h("div", { class: "sub" }, "file · " + cat), h("h2", { class: "mono" }, base(path)), h("p", { class: "mono mute" }, path), flagBox(path),
+      h("div", { class: "sub" }, users.length ? `used by ${users.length} feature${users.length === 1 ? "" : "s"}` : "used by no feature screen"),
+      h("div", { class: "chips" }, users.map(featBtn)));
+    const out = D.edges.filter(e => e[0] === path), inn = D.edges.filter(e => e[1] === path);
+    const verb = { renders: "renders", calls_hook: "calls hook in", imports: "imports" };
+    if (out.length) p.append(h("div", { class: "sub" }, `uses (${out.length})`), h("ul", { class: "list" }, out.map(e => fileBtn(e[1], verb[e[2]]))));
+    if (inn.length) p.append(h("div", { class: "sub" }, `used by files (${inn.length})`), h("ul", { class: "list" }, inn.map(e => fileBtn(e[0], verb[e[2]]))));
+    p.append(h("p", { class: "note" }, "Links listed here are between files used by 1–3 features. Links into the shared core are counted on the feature, not drawn."));
+  }
+  function panelCore(kind) {
+    const p = P(), core = kind === "core", groups = core ? D.core : D.shell;
+    p.append(h("div", { class: "sub" }, core ? "shared core" : "app shell"), h("h2", {}, core ? "Shared core" : "App shell"),
+      h("p", { class: "mute" }, core ? "Files used by 4 or more features. A change here can reach most of the app, so they are counted once here and not drawn inside features." :
+        "Code that starts the app and wraps every screen (providers, layout). No screen imports it, so no feature owns it."),
+      h("div", { class: "sub" }, "largest folders"),
+      h("ul", { class: "list" }, Object.entries(groups).sort((a, b) => b[1].length - a[1].length).slice(0, 30).map(([d, ps]) =>
+        h("li", {}, h("button", { type: "button", on: { click: () => listFiles(d, ps) } }, h("span", { class: "cnt" }, ps.length), d)))));
+  }
+  function panelIgnored() {
+    const p = P(), byDefault = D.ignored.some(i => i.by.some(b => b.source === "default"));
+    p.append(h("div", { class: "sub" }, "not counted as features"), h("h2", {}, "Ignored screens"),
+      h("p", { class: "mute" }, "These screens matched an ignore pattern, so they are in no feature. The tag shows the pattern and where it came from: appxray's default list, or your config."),
+      h("ul", { class: "list" }, D.ignored.map(i => h("li", {},
+        h("div", {}, h("b", {}, i.route), " ", i.by.map(b => h("span", { class: "badge fb" }, `${b.pattern} · ${b.source}`))),
+        h("div", { class: "mono mute", style: "overflow-wrap:anywhere" }, i.file)))));
+    if (byDefault) p.append(h("p", { class: "note" }, 'To bring a screen back, add its route to .appxray/config.toml: [entry_points] keep = ["<route>"]. To turn the default list off: default_ignore = false.'));
+    const files = [...new Set(D.ignored.flatMap(i => i.files))].sort();
+    p.append(h("div", { class: "sub" }, `files used by ignored screens only (${files.length})`), h("ul", { class: "list" }, files.map(x => fileBtn(x, null))));
+  }
+  function listFiles(title, ps) {
+    const p = P();
+    p.append(h("div", { class: "sub" }, "folder"), h("h2", { class: "mono" }, title),
+      h("ul", { class: "list" }, ps.map(x => fileBtn(x, D.used_by[x] ? `${D.used_by[x].length} feat` : null))));
+  }
+  function showLink(l) {
+    const a = idOf[l.a], b = idOf[l.b], p = P();
+    p.append(h("div", { class: "sub" }, "link"), h("h2", {}, `${a} ↔ ${b}`),
+      h("p", { class: "mute" }, `${l.n} file${l.n === 1 ? "" : "s"} used by both, and by at most one other feature.`),
+      h("div", { class: "chips" }, featBtn(a), featBtn(b)),
+      h("ul", { class: "list" }, l.files.map(x => fileBtn(x, `${(D.used_by[x] || []).length} feat`))));
+  }
+
+  // ---------------------------------------------------------------- controls
+  svg.on("click", () => select(null));
+  $("collapse").addEventListener("click", () => { open.clear(); render(); select(null); setTimeout(() => fit(), 900); });
+  $("fit").addEventListener("click", () => fit());
+  $("spokes").addEventListener("change", () => render());
+  $("flags").addEventListener("click", e => {
+    const on = svg.node().classList.toggle("flagmode");
+    e.currentTarget.classList.toggle("on", on); e.currentTarget.setAttribute("aria-pressed", on);
+    if (on) { const p = P(); p.append(h("div", { class: "sub" }, "cluster check"), h("h2", {}, `${Object.keys(FLAGS).length} files to review`),
+      h("p", { class: "note" }, "Each file stays in the feature it was given. The flag says its import cluster mostly belongs to another feature."),
+      ...Object.entries(flagsBy).sort((a, b) => b[1].length - a[1].length).map(([fname, ps]) => [h("div", { class: "sub" }, `${fname} (${ps.length})`), h("ul", { class: "list" }, ps.map(x => fileBtn(x, "→ " + FLAGS[x].suggests)))]).flat()); }
+    else select(null);
+  });
+  const allPaths = Object.keys(D.used_by);
+  $("q").addEventListener("input", e => {
+    const q = e.target.value.trim().toLowerCase();
+    if (q.length < 2) { select(selected); return; }
+    const m = allPaths.filter(p => p.toLowerCase().includes(q)).slice(0, 60);
+    const p = P();
+    p.append(h("div", { class: "sub" }, "search"), h("h2", {}, `${m.length}${m.length === 60 ? "+" : ""} matching files`),
+      h("ul", { class: "list" }, m.map(x => fileBtn(x, `${D.used_by[x].length} feat`))));
+  });
+
+  render(); select(null); fit(0);
+})();
+</script>
+</body>
+</html>

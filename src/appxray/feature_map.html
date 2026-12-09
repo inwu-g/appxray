@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root { --bg:#fbfaf7; --fg:#1c1b19; --mute:#6a665e; --line:#d9d5cb; --card:#f1eee6; --accent:#1f4f8f; --hit:#fff1b8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#16171a; --fg:#ebe9e3; --mute:#9d9a92; --line:#33343a; --card:#202126; --accent:#8db6f0; --hit:#4a3f12; } }
+:root[data-theme="dark"] { --bg:#16171a; --fg:#ebe9e3; --mute:#9d9a92; --line:#33343a; --card:#202126; --accent:#8db6f0; --hit:#4a3f12; }
+* { box-sizing:border-box; border-radius:0; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:24px 16px 64px; }
+h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:19px; margin:32px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+.sub, .def { color:var(--mute); font-size:13px; margin:2px 0 8px; }
+.def::before { content:"What is counted: "; font-weight:600; }
+.n { font-variant-numeric:tabular-nums; font-weight:700; }
+code, .path { font:12.5px ui-monospace,Menlo,Consolas,monospace; overflow-wrap:anywhere; }
+input[type=search] { width:100%; padding:10px 12px; font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); }
+details { border:1px solid var(--line); background:var(--card); margin:6px 0; }
+details > summary { cursor:pointer; padding:8px 12px; list-style-position:inside; }
+details > div { padding:4px 14px 12px; }
+details details { background:var(--bg); }
+summary .meta { color:var(--mute); font-size:13px; margin-left:8px; }
+ul, ol { margin:4px 0; padding-left:22px; } li { margin:1px 0; }
+table { border-collapse:collapse; width:100%; font-size:13.5px; } td, th { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; }
+.hidden { display:none; } mark { background:var(--hit); color:inherit; }
+.note { border-left:4px solid var(--accent); padding:6px 12px; background:var(--card); margin:10px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>__TITLE__</h1>
+<p class="sub">__SUB__</p>
+<input type="search" id="q" placeholder="Search features, screens, sections and files" aria-label="Search">
+__CONTENT__
+</main>
+<script>
+(function () {
+  var q = document.getElementById("q");
+  var items = document.querySelectorAll("[data-s]");
+  q.addEventListener("input", function () {
+    var t = q.value.trim().toLowerCase();
+    items.forEach(function (el) {
+      var hit = !t || el.getAttribute("data-s").toLowerCase().indexOf(t) >= 0;
+      el.classList.toggle("hidden", !hit);
+      if (t && hit && el.tagName === "DETAILS") el.open = true;
+    });
+  });
+})();
+</script>
+</body>
+</html>

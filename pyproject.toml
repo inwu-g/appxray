@@ -1,0 +1,28 @@
+[project]
+name = "appxray"
+version = "0.1.0"
+description = "Map a React app into its features: which screens and files each feature uses, and what they share."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy", "networkx", "pyyaml", "tree-sitter", "tree-sitter-javascript", "tree-sitter-typescript"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+appxray = "appxray.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+appxray = ["*.html", "vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]

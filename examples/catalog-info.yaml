@@ -1,0 +1,28 @@
+# A feature ontology for appxray. Put it in the app's root as catalog-info.yaml (or in .appxray/catalog-info.yaml).
+# Backstage's catalog format; appxray reads only `kind: Feature` and ignores other kinds in the same file.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: web-app
+spec:
+  type: website
+  lifecycle: production
+  owner: web-team
+---
+apiVersion: appxray/v1alpha1
+kind: Feature
+metadata:
+  name: checkout
+  title: Checkout
+  description: Cart, payment and order confirmation
+spec:
+  routes: ["/cart", "/cart/*", "/checkout/*"]     # globs over route names and URLs
+---
+apiVersion: appxray/v1alpha1
+kind: Feature
+metadata:
+  name: onboarding
+  title: Onboarding
+spec:
+  routes: ["/welcome*"]
+  entryPoints: [src/screens/Onboarding/index.tsx]  # screens the router does not list
