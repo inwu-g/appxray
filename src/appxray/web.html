@@ -68,6 +68,15 @@ input[type=search] { font: 13px var(--mono); padding: 6px 10px; border: 1px soli
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 svg#web { display: block; width: 100%; height: min(76vh, 860px); min-height: 440px; cursor: grab; touch-action: none; }
 svg#web:active { cursor: grabbing; }
+.colorkey { position: absolute; right: 12px; bottom: 10px; max-width: 46%; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; opacity: .94; }
+.colorkey .sub { margin-bottom: 4px; }
+.colorkey ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.colorkey li { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px; }
+.colorkey .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.colorkey .ramp { height: 8px; border-radius: 4px; margin: 2px 0; }
+.colorkey .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--mute); gap: 12px; }
+.colorkey .note { margin-top: 4px; font-size: 11px; }
+select.btn { padding: 5px 6px; }
 .hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--mute); pointer-events: none; }
 
 /* graph marks */
@@ -168,11 +177,14 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
         <button class="btn" id="flags" type="button" aria-pressed="false">Cluster check</button>
         <button class="btn" id="edit" type="button" aria-pressed="false">Edit features</button>
         <label class="tog"><input type="checkbox" id="spokes"> core links</label>
+        <label class="tog">color by <select class="btn" id="colorby" aria-label="What feature colors show">
+          <option value="area">app area</option><option value="tangle">how shared</option></select></label>
         <span class="grow"></span>
         <button class="btn" id="collapse" type="button">Close all</button>
         <button class="btn" id="fit" type="button">Fit</button>
       </div>
       <svg id="web" role="img" aria-label="Graph of the app's features; each opens into its pages and files"></svg>
+      <div class="colorkey" id="colorkey" aria-live="polite"></div>
       <div class="hint">Click a feature to open it · scroll to zoom · drag to pan · drag a node to move it</div>
     </div>
     <aside class="panel" id="panel" aria-live="polite"></aside>
@@ -185,6 +197,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
 const ORIG = JSON.parse(document.getElementById("appxray-data").textContent);
 let APP = null;        // the running map: { snapshot(), stop() }
 let EDIT = null;       // edit mode: [{ name, description, pages: [page file] }], or null
+let COLOR_BY = "area"; // what feature colors show: "area" (first URL segment) or "tangle" (share of files shared with 1–2 others)
 
 // Draws the map for data D. ST carries what survives a redraw: node positions, zoom, open features, edit mode.
 function boot(D, ST = {}) {
@@ -263,10 +276,62 @@ function boot(D, ST = {}) {
   });
   const flagsBy = {};
   for (const [p, v] of Object.entries(FLAGS)) (flagsBy[v.feature] ||= []).push(p);
+  // ---------------------------------------------------------------- feature colors
+  // area: hue = the app area (most common first static URL segment of the feature's pages), shade = which feature in it.
+  // tangle: grey (files are its own) to red (files shared with 1–2 other features); the shared core (4+) is left out.
+  const OTHER = "#8a929b", AREA_MAX = 8;
+  const AREA_HUES = d3.schemeTableau10.filter(c => c !== "#bab0ac");
+  const nOwn = f => Object.values(f.own).flat().length, nFew = f => Object.values(f.shared).flat().length;
+  const tangleOf = f => { const o = nOwn(f), s = nFew(f); return o + s ? s / (o + s) : null; };
+  const areaOf = f => {
+    const n = {};
+    for (const s of f.pages) for (const r of (s.routes && s.routes.length ? s.routes : [s.route])) {
+      const seg = String(r || "").split("/").find(x => x && !/^[:\[$(*_]/.test(x));
+      if (seg) n["/" + seg] = (n["/" + seg] || 0) + 1;
+    }
+    return Object.entries(n).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] || null;
+  };
+  const area = Object.fromEntries(D.features.map(f => [f.name, areaOf(f)]));
+  const areaStats = {};       // ranked on the unedited map, so hues stay put while editing
+  for (const f of [...ORIG.features, ...D.features.filter(f => !ORIG.features.some(g => g.name === f.name))]) {
+    const a = ORIG.features.includes(f) ? areaOf(f) : area[f.name];
+    if (a) { const s = areaStats[a] ||= { n: 0, used: 0 }; s.n++; s.used += f.used; }
+  }
+  const areaRank = Object.keys(areaStats).sort((a, b) => areaStats[b].n - areaStats[a].n || areaStats[b].used - areaStats[a].used || (a < b ? -1 : 1));
+  const areaHue = Object.fromEntries(areaRank.slice(0, AREA_MAX).map((a, i) => [a, AREA_HUES[i]]));
+  const areaKey = name => areaHue[area[name]] ? area[name] : null;          // null = "other"
+  const areaColor = {};
+  const byArea = d3.group([...D.features].sort((a, b) => b.used - a.used || (a.name < b.name ? -1 : 1)), f => areaKey(f.name));
+  for (const [a, fs] of byArea) fs.forEach((f, i) => {
+    const base = a ? areaHue[a] : OTHER, t = fs.length < 2 ? .5 : i / (fs.length - 1);
+    areaColor[f.name] = d3.interpolateLab(d3.color(base).darker(.55), d3.color(base).brighter(.55))(t);
+  });
+  const tangleRamp = d3.interpolateLab("#9aa3ad", "#d7263d");
   const colorOf = {};
-  const colorNames = [...ORIG.features].sort((a, b) => b.used - a.used).map(f => f.name);
-  D.features.forEach(f => { if (!colorNames.includes(f.name)) colorNames.push(f.name); });
-  colorNames.forEach((n, i) => colorOf[n] = d3.hsl((i * 137.508) % 360, 0.55, 0.52).formatHex());
+  const setColors = () => D.features.forEach(f => {
+    const t = tangleOf(f);
+    colorOf[f.name] = d3.color(COLOR_BY === "tangle" ? (t == null ? OTHER : tangleRamp(t)) : areaColor[f.name]).formatHex();
+  });
+  setColors();
+  function drawLegend() {
+    const L = $("colorkey");
+    if (COLOR_BY === "tangle") {
+      L.replaceChildren(h("div", { class: "sub" }, "color: how shared"),
+        h("div", { class: "ramp", style: `background: linear-gradient(90deg, ${d3.range(0, 1.01, .25).map(t => d3.color(tangleRamp(t)).formatHex()).join(", ")})` }),
+        h("div", { class: "ends" }, h("span", {}, "0% · files are its own"), h("span", {}, "100% · shared with 1–2 others")),
+        h("div", { class: "note mute" }, "Files from the shared core (4+ features) are not counted."));
+      return;
+    }
+    const shown = areaRank.filter(a => byArea.has(a));
+    const items = shown.map(a => [a, areaHue[a], byArea.get(a).length]);
+    if (byArea.has(null)) items.push(["other", OTHER, byArea.get(null).length]);
+    const solo = items.length && items.every(([, , n]) => n === 1) && D.features.length > 1;
+    L.replaceChildren(h("div", { class: "sub" }, "color: app area"),
+      h("ul", {}, items.map(([a, c, n]) => h("li", { title: `${n} feature${n === 1 ? "" : "s"}` }, h("span", { class: "sw", style: "background:" + c }), a))),
+      h("div", { class: "note mute" }, solo
+        ? "Each area holds one feature: the fallback grouping already splits features by URL area."
+        : `Area = first part of the URL. Shades tell features in an area apart.${areaRank.length > AREA_MAX ? ` Areas past the ${AREA_MAX} largest are grey.` : ""}`));
+  }
   const idOf = Object.fromEntries(D.features.map(f => [f.id, f.name]));
   const nodeR = f => 6 + 0.9 * Math.sqrt(f.used);
 
@@ -549,7 +614,7 @@ function boot(D, ST = {}) {
           .flatMap(([k, t]) => [h("dt", {}, t), h("dd", {}, fmt(D.counts[k] || 0))])),
       h("div", { class: "sub" }, "legend"),
       h("div", { class: "legend" },
-        L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-opacity=".7"/>', "feature from your ontology or config"),
+        L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-opacity=".7"/>', "feature from your ontology or config (fill: the color key on the map)"),
         L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-dasharray="3 2" stroke-opacity=".7"/>', "feature from the URL fallback"),
         L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".5" stroke-width="3"/>', "features share files (number = how many)"),
         L('<circle cx="15" cy="7" r="5" fill="var(--c-page)"/>', "page"),
@@ -577,6 +642,8 @@ function boot(D, ST = {}) {
         h("dt", {}, "only this feature"), h("dd", {}, fmt(Object.values(f.own).flat().length)),
         h("dt", {}, "shared with 1–2 others"), h("dd", {}, fmt(Object.values(f.shared).flat().length)),
         h("dt", {}, "from the shared core (4+)"), h("dd", {}, fmt(f.appwide)),
+        h("dt", {}, "app area"), h("dd", {}, area[f.name] || "none"),
+        h("dt", {}, "shared share (no core)"), h("dd", {}, tangleOf(f) == null ? "–" : Math.round(100 * tangleOf(f)) + "%"),
         h("dt", {}, "flagged by cluster check"), h("dd", {}, (flagsBy[f.name] || []).length)));
     const dd = DF && DF.features[f.name];
     if (dd && dd.status !== "same") p.append(h("div", { class: "sub" }, `in this change (${dd.status})`), h("ul", { class: "list" },
@@ -638,6 +705,9 @@ function boot(D, ST = {}) {
   $("collapse").addEventListener("click", () => { open.clear(); render(); select(null); setTimeout(() => fit(), 900); });
   $("fit").addEventListener("click", () => fit());
   $("spokes").addEventListener("change", () => render());
+  $("colorby").value = COLOR_BY;
+  $("colorby").addEventListener("change", e => { COLOR_BY = e.target.value; setColors(); drawLegend(); render(); });
+  drawLegend();
   $("flags").addEventListener("click", e => {
     const on = svg.node().classList.toggle("flagmode");
     e.currentTarget.classList.toggle("on", on); e.currentTarget.setAttribute("aria-pressed", on);
@@ -704,7 +774,7 @@ function boot(D, ST = {}) {
 // ---------------------------------------------------------------- redraw with new data
 function reboot(D, ST) {
   APP.stop();
-  for (const id of ["collapse", "fit", "spokes", "flags", "q", "edit"]) {          // drop the old listeners
+  for (const id of ["collapse", "fit", "spokes", "flags", "q", "edit", "colorby"]) {          // drop the old listeners
     const el = document.getElementById(id), c = el.cloneNode(true);
     if (id === "flags") { c.classList.remove("on"); c.setAttribute("aria-pressed", "false"); }
     el.replaceWith(c);
