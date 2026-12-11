@@ -39,7 +39,7 @@ open path/to/app/.appxray/out/map.html
 
 | Command | What it does |
 |---|---|
-| `appxray map <app>` | The feature graph as one offline HTML page. `-o FILE` to write elsewhere, `--json FILE` for the data. |
+| `appxray map <app>` | The feature graph as one offline HTML page. `-o FILE` to write elsewhere, `--json FILE` for the data, `--mermaid FILE` for the feature graph as [Mermaid](https://mermaid.js.org/) (GitHub draws it in a README or pull request), `--graphml FILE` for the file graph (Gephi, yEd, Cytoscape; each file carries its features and marker). |
 | `appxray catalog <app>` | Writes `.appxray/catalog-info.draft.yaml`: the current map as an editable feature list. |
 | `appxray check <app>` | Checks your feature ontology against the rules below. Exit code 1 when there is an error, so it can run in CI. |
 | `appxray diff <app> --base REF` | How a change moves the map: the map at `REF` against the working tree (or `--head REF`). Prints a summary (`--markdown` for a pull request comment) and writes a map page with the changes marked. |

@@ -77,6 +77,8 @@ def map_cmd(argv) -> int:
     _common(ap)
     ap.add_argument("-o", "--out", type=Path, default=None, help="default: <repo>/.appxray/out/map.html")
     ap.add_argument("--json", type=Path, default=None, help="also write the data behind the page")
+    ap.add_argument("--mermaid", type=Path, default=None, help="also write the feature graph as Mermaid (GitHub draws it)")
+    ap.add_argument("--graphml", type=Path, default=None, help="also write the file graph as GraphML (Gephi, yEd, Cytoscape)")
     a = ap.parse_args(argv)
     t = time.time()
     ld = _load(a)
@@ -89,6 +91,12 @@ def map_cmd(argv) -> int:
     out.write_text(render(ld, data))
     if a.json:
         a.json.write_text(json.dumps(data, indent=1))
+    if a.mermaid or a.graphml:
+        from . import formats
+        if a.mermaid:
+            a.mermaid.write_text(formats.mermaid(data))
+        if a.graphml:
+            a.graphml.write_text(formats.graphml(ld, data))
     src = Counter(f["source"] for f in data["features"])
     fb = sum(1 for f in data["features"] if f["fallback"])
     print(f"{len(data['features'])} features from {data['start']['router']['pages']} router pages "
