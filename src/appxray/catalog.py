@@ -10,8 +10,8 @@ kind of appxray's own, `Feature`. Other kinds (Component, System, API, ...) may 
       title: Direct messages          # shown name (defaults to name)
       description: Chat with people you follow
     spec:
-      routes: ["/messages", "/messages/*"]      # globs over a screen's route names and URLs
-      entryPoints: [src/screens/Inbox.tsx]      # screen files the router does not list
+      routes: ["/messages", "/messages/*"]      # globs over a page's route names and URLs (the usual way)
+      pages: [src/InboxModal.tsx]               # pages the router does not list (modals, sheets)
 
 Files read, in this order: `<repo>/catalog-info.yaml`, then `<repo>/.appxray/catalog-info.yaml`. `appxray catalog` writes a
 draft (`.appxray/catalog-info.draft.yaml`) from the current map; it is never read until someone renames it."""
@@ -38,8 +38,18 @@ class Feature:
     title: str
     description: str = ""
     routes: list = field(default_factory=list)
-    entry_points: list = field(default_factory=list)
+    pages: list = field(default_factory=list)
     file: str = ""
+
+
+def _strs(v, rel, key) -> list[str]:
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [v]
+    if not isinstance(v, list):
+        raise CatalogError(f"{rel}: `{key}` should be a list")
+    return [str(x) for x in v]
 
 
 def load(root) -> list[Feature]:
@@ -60,20 +70,22 @@ def load(root) -> list[Feature]:
             name = str(meta.get("name") or "").strip()
             if not name:
                 raise CatalogError(f"{rel}: a Feature has no metadata.name")
+            if "entryPoints" in spec:
+                raise CatalogError(f"{rel}: feature {name}: `entryPoints` is now `pages`")
             out.append(Feature(name=name, title=str(meta.get("title") or name), description=str(meta.get("description") or ""),
-                               routes=[str(r) for r in spec.get("routes") or []],
-                               entry_points=[str(e) for e in spec.get("entryPoints") or []], file=rel))
+                               routes=_strs(spec.get("routes"), rel, "routes"),
+                               pages=_strs(spec.get("pages"), rel, "pages"), file=rel))
     return out
 
 
 def as_settings(features: list[Feature]) -> tuple[dict, list]:
-    """(group, extra entry points) in the config's terms: every route glob and every entry point file moves the matching
-    screens into the feature's title (an extra entry point's route is its file path)."""
+    """(group, extra pages) in the config's terms: every route glob and every page file moves the matching
+    pages into the feature's title (an extra page's route is its file path)."""
     group, extra = {}, []
     for f in features:
         for r in f.routes:
             group[r] = f.title
-        for e in f.entry_points:
+        for e in f.pages:
             group[e] = f.title
             if e not in extra:
                 extra.append(e)
@@ -86,18 +98,18 @@ def draft(fmap) -> str:
             "# descriptions, then save it as catalog-info.yaml in the repo root. appxray never reads this draft file.\n")
     docs = []
     for f in fmap.features:
-        routes, entries = [], []
-        for sc in f.screens:
-            for e in sc.entry_points:
+        routes, files = [], []
+        for sc in f.pages:
+            for e in sc.route_entries:
                 if e.framework == "manual":
-                    entries.append(e.file)
+                    files.append(e.file)
                 elif glob.escape(e.route) not in routes:
                     routes.append(glob.escape(e.route))    # a route like /p/[id] is literal text, not a glob
         spec = {}
         if routes:
             spec["routes"] = sorted(routes)
-        if entries:
-            spec["entryPoints"] = sorted(set(entries))
+        if files:
+            spec["pages"] = sorted(set(files))
         docs.append({"apiVersion": API_VERSION, "kind": "Feature",
                      "metadata": {"name": _slug(f.name), "title": f.name}, "spec": spec})
     return head + yaml.safe_dump_all(docs, sort_keys=False, explicit_start=True)

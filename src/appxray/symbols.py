@@ -15,7 +15,7 @@ declaration's own name. Provider state and logic count; the dialog it renders do
 
 Platform variants of a node share one name table: a name resolves across all of them.
 
-Precision rules (without each, one Grafana screen reached every symbol):
+Precision rules (without each, one Grafana page reached every symbol):
 - Context: reading a context reaches what the provider's `value=` expression uses, and the locals of the provider
   declaration that expression is built from; not the rest of the provider component (its routes, its children).
 - Class methods: a method (or a function-valued field) is its own unit `Class.method`. The class unit is the constructor,

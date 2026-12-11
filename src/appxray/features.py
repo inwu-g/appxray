@@ -1,16 +1,16 @@
-"""Features: groups of screens a user sees as one feature, each with named sections.
+"""Features: groups of pages a user sees as one feature, each with named sections.
 
-Screens are file nodes. A feature is a URL section (first URL segment, `/` = Home), unless a catalog or config group
-moves a screen. Every file has the list of features using it (`used_by`) and a marker (feature / few / app-wide /
-shell / ignored screens only / not found); reach comes from `symbols.SymbolIndex` (imported names, not whole files).
+Pages are file nodes. A feature is a URL section (first URL segment, `/` = Home), unless a catalog or config group
+moves a page. Every file has the list of features using it (`used_by`) and a marker (feature / few / app-wide /
+shell / ignored pages only / not found); reach comes from `symbols.SymbolIndex` (imported names, not whole files).
 
-With no URL anywhere, screens are grouped by similarity. Each screen starts as its own group. Two groups are similar
+With no URL anywhere, pages are grouped by similarity. Each page starts as its own group. Two groups are similar
 when their reachable sets, without the shared files, overlap: weighted Jaccard with weights = exclusivity
 (`graph.exclusivity`). Groups are merged by agglomerative clustering (average linkage) while similarity >= 0.5.
-Such a feature's id is "<main screen file>#<main screen route>" (main screen = largest reachable set, ties by file,
+Such a feature's id is "<main page file>#<main page route>" (main page = largest reachable set, ties by file,
 route). Ownership (`file_feature`) uses ids, never names or text.
 
-A section is the first non-shared repo component on a path of `renders` edges from a screen, in depth-first render
+A section is the first non-shared repo component on a path of `renders` edges from a page, in depth-first render
 order; shared wrappers (e.g. a `Layout`) are passed through at their position."""
 from __future__ import annotations
 
@@ -35,22 +35,22 @@ _SECTION_KINDS = ("prop", "jsx_text", "i18n")
 
 @dataclass
 class Feature:
-    id: str                    # "<main screen file>#<main screen route>": stable, never derived from names or text
+    id: str                    # "<main page file>#<main page route>": stable, never derived from names or text
     name: str
-    entry_points: list
+    route_entries: list
     sections: list = field(default_factory=list)      # [(name, file)]
-    files: dict = field(default_factory=dict)          # non-shared path -> share of the feature's entry points reaching it
-    screens: list = field(default_factory=list)        # the Screens of this feature
+    files: dict = field(default_factory=dict)          # non-shared path -> share of the feature's pages reaching it
+    pages: list = field(default_factory=list)        # the Pages of this feature
     url: str | None = None                             # the URL section ("/settings"), None for a feature without one
 
 
 @dataclass
-class Screen:
-    """One screen = one file node. All routes that register the file are kept; the first in sort order is primary."""
+class Page:
+    """One page = one file node. All routes that register the file are kept; the first in sort order is primary."""
     file: str                  # node path
     route: str                 # primary route
     routes: list               # all routes, sorted
-    entry_points: list
+    route_entries: list
     url: str | None = None
     starts: list = field(default_factory=list)         # the file, plus the nested Next layouts above it
     ignored: bool = False
@@ -63,16 +63,16 @@ class FeatureMap:
     file_feature: dict          # reached path -> feature id, only for files used by exactly one feature
     shared: set
     unreached: list
-    screens: list = field(default_factory=list)
+    pages: list = field(default_factory=list)
     ignored: list = field(default_factory=list)
     used_by: dict = field(default_factory=dict)         # file -> sorted ids of the features using it
-    marker: dict = field(default_factory=dict)          # file -> feature / few / app-wide / shell / ignored screens only / not found
+    marker: dict = field(default_factory=dict)          # file -> feature / few / app-wide / shell / ignored pages only / not found
     shell: set = field(default_factory=set)
-    shell_reach: set = field(default_factory=set)       # everything the shell roots reach, before screens' files are removed
+    shell_reach: set = field(default_factory=set)       # everything the shell roots reach, before pages' files are removed
     shell_roots: list = field(default_factory=list)
     ignored_only: set = field(default_factory=set)
     grouping: str = "url"                               # "url", or "similarity" when the app has no URLs at all
-    reach: dict = field(default_factory=dict)           # screen file -> files it reaches
+    reach: dict = field(default_factory=dict)           # page file -> files it reaches
 
 
 def _stem(path: str) -> str:
@@ -113,7 +113,7 @@ def _matches(globs, *names) -> bool:
 
 
 def _url_of(e, urls: dict) -> str | None:
-    """The URL of an entry point: its route for file-based adapters and React Router; the map's URL for React Navigation."""
+    """The URL of a page: its route for file-based adapters and React Router; the map's URL for React Navigation."""
     if e.framework in ("nextjs-app", "nextjs-pages", "expo-router", "remix", "react-router", "grafana-routes"):
         return e.route if e.route.startswith("/") else None
     if e.framework == "react-navigation":
@@ -126,16 +126,16 @@ def _url_segment(url: str) -> str:
     return seg
 
 
-def _screen_name(sc) -> str:
-    """Name of a feature made of one screen with no URL: its route, else the file stem (a manual entry has no route)."""
-    e = next((e for e in sc.entry_points if e.route == sc.route), sc.entry_points[0])
+def _page_name(sc) -> str:
+    """Name of a feature made of one page with no URL: its route, else the file stem (a manual entry has no route)."""
+    e = next((e for e in sc.route_entries if e.route == sc.route), sc.route_entries[0])
     return sc.route if e.framework != "manual" and sc.route.strip() else _stem(sc.file)
 
 
-def _group_screens(screens, group, graph, reach) -> tuple[list, str]:
-    """([(id, name, url, [screens])], "url" | "similarity"). A feature is the first URL segment (`/` = Home); a screen with no
-    URL is its own feature (id = its file); `group` ({glob: name}, longest glob wins) moves screens. With no URL anywhere the
-    similarity grouping is used for the screens a group did not move."""
+def _group_pages(pages, group, graph, reach) -> tuple[list, str]:
+    """([(id, name, url, [pages])], "url" | "similarity"). A feature is the first URL segment (`/` = Home); a page with no
+    URL is its own feature (id = its file); `group` ({glob: name}, longest glob wins) moves pages. With no URL anywhere the
+    similarity grouping is used for the pages a group did not move."""
     group = group or {}
 
     def moved(sc):
@@ -144,7 +144,7 @@ def _group_screens(screens, group, graph, reach) -> tuple[list, str]:
 
     buckets: dict[str, tuple] = {}
     rest = []
-    for sc in screens:
+    for sc in pages:
         g = moved(sc)
         if g is not None:
             buckets.setdefault(f"group:{g}", (g, None, []))[2].append(sc)
@@ -154,7 +154,7 @@ def _group_screens(screens, group, graph, reach) -> tuple[list, str]:
         else:
             rest.append(sc)
     mode = "url"
-    if rest and not any(sc.url for sc in screens):
+    if rest and not any(sc.url for sc in pages):
         mode = "similarity"
         sh = shared_files({sc.file: reach[sc.file] for sc in rest}) if rest else set()
         ex = exclusivity({sc.file: reach[sc.file] for sc in rest}) if rest else {}
@@ -165,10 +165,10 @@ def _group_screens(screens, group, graph, reach) -> tuple[list, str]:
             by_label.setdefault(lab, []).append(sc)
         for members in by_label.values():
             main = min(members, key=lambda s: (-len(reach[s.file]), s.file, s.route))
-            buckets[f"{main.file}#{main.route}"] = (_screen_name(main), None, members)
+            buckets[f"{main.file}#{main.route}"] = (_page_name(main), None, members)
     else:
         for sc in rest:
-            buckets[sc.file] = (_screen_name(sc), None, [sc])
+            buckets[sc.file] = (_page_name(sc), None, [sc])
     out = [(fid, name, url, sorted(members, key=lambda s: s.file)) for fid, (name, url, members) in buckets.items()]
     names = [n for _, n, _, _ in out]
     out = [(fid, f"{n} ({fid})" if names.count(n) > 1 else n, u, m) for fid, n, u, m in out]
@@ -176,8 +176,8 @@ def _group_screens(screens, group, graph, reach) -> tuple[list, str]:
 
 
 def _ignored_by(eps, routes, url_of, ignore, default_ignore, claimed) -> list:
-    """Why a screen is dropped: [(pattern, source)], or [] to keep it. Every route must match a pattern. The user's `ignore`
-    always counts; a default pattern does not count for a screen the user claimed (a listed entry point, or a route or URL
+    """Why a page is dropped: [(pattern, source)], or [] to keep it. Every route must match a pattern. The user's `ignore`
+    always counts; a default pattern does not count for a page the user claimed (a listed page, or a route or URL
     matching `keep` or a group)."""
     claimed = any(e.framework == "manual" for e in eps) or any(_matches(claimed, r, url_of[r]) for r in routes)
     why = []
@@ -191,30 +191,30 @@ def _ignored_by(eps, routes, url_of, ignore, default_ignore, claimed) -> list:
     return sorted(set(why))
 
 
-def build_feature_map(files, graph, entry_points, symbols, rename: dict | None = None, group: dict | None = None,
+def build_feature_map(files, graph, route_entries, symbols, rename: dict | None = None, group: dict | None = None,
                       shell: list | None = None, ignore: list | None = None, urls: dict | None = None,
                       default_ignore: list | None = None, keep: list | None = None) -> FeatureMap:
-    """Screens, features and file markers from symbol-level reach.
+    """Pages, features and file markers from symbol-level reach.
 
-    screens   one per file node; routes that register the same file (and platform variants) are one screen
-    ignore    route/URL globs; a screen is dropped when every one of its routes matches (its files can only be
-              `ignored screens only`)
+    pages   one per file node; routes that register the same file (and platform variants) are one page
+    ignore    route/URL globs; a page is dropped when every one of its routes matches (its files can only be
+              `ignored pages only`)
     default_ignore, keep
               built-in ignore globs, and the user's globs that undo them (see `_ignored_by`)
     shell     files that start the app; replaces the detected roots (index, App, src/index, src/main, src/App, and the
               root layout/template/loading/error/not-found of a Next app router)
-    markers   feature (used by 1 feature) / few (2-3) / app-wide (4+) / shell (reached from a root, no screen uses it)
-              / ignored screens only / not found"""
+    markers   feature (used by 1 feature) / few (2-3) / app-wide (4+) / shell (reached from a root, no page uses it)
+              / ignored pages only / not found"""
     claimed = [*(keep or []), *(group or {})]
     ignore, rename = ignore or [], {k.lower(): v for k, v in (rename or {}).items()}
-    routers = {graph.node(p) for p in router_files(entry_points)}
+    routers = {graph.node(p) for p in router_files(route_entries)}
     by_file: dict[str, list] = {}
-    for e in entry_points:
+    for e in route_entries:
         if e.file is None or graph.node(e.file) in routers:
             continue
         by_file.setdefault(graph.node(e.file), []).append(e)
 
-    base = next_app_base(entry_points)
+    base = next_app_base(route_entries)
     layouts = next_layout_files(graph.paths, base) if base else {}
     def nested(file):
         out, d = [], posixpath.dirname(file)
@@ -223,16 +223,16 @@ def build_feature_map(files, graph, entry_points, symbols, rename: dict | None =
             d = posixpath.dirname(d)
         return out
 
-    screens, ignored = [], []
+    pages, ignored = [], []
     for node in sorted(by_file):
         eps = sorted(by_file[node], key=lambda e: (e.route, e.line))
         routes = sorted({e.route for e in eps})
         url_of = {e.route: _url_of(e, urls or {}) for e in reversed(eps)}
         url = next((url_of[r] for r in routes if url_of[r]), None)
-        sc = Screen(node, routes[0], routes, eps, url, [node, *nested(node)])
+        sc = Page(node, routes[0], routes, eps, url, [node, *nested(node)])
         sc.ignored_by = _ignored_by(eps, routes, url_of, ignore, default_ignore or [], claimed)
         sc.ignored = bool(sc.ignored_by)
-        (ignored if sc.ignored else screens).append(sc)
+        (ignored if sc.ignored else pages).append(sc)
 
     roots = [graph.node(p) for p in shell] if shell else None
     if roots is None:
@@ -240,18 +240,18 @@ def build_feature_map(files, graph, entry_points, symbols, rename: dict | None =
         roots += [graph.node(x) for x in layouts.get(base, [])] if base else []
     roots = list(dict.fromkeys(r for r in roots if r in graph.index))
 
-    reach = {sc.file: symbols.reach(sc.starts) for sc in screens}
+    reach = {sc.file: symbols.reach(sc.starts) for sc in pages}
     ignored_reach = set().union(*(symbols.reach(sc.starts) for sc in ignored)) if ignored else set()
     shell_reach = symbols.reach(roots, stop={sc.file for sc in ignored}) if roots else set()
 
-    grouped, mode = _group_screens(screens, group, graph, reach)
+    grouped, mode = _group_pages(pages, group, graph, reach)
     feats, used_by = [], {}
     for fid, name, url, members in grouped:
         mine = [s.file for s in members]
         counts = Counter(f for m in mine for f in reach[m])
         keys = {name, fid, fid.strip("/"), *(r for s in members for r in s.routes), *(s.file for s in members)}
         name = next((rename[k.lower()] for k in sorted(keys) if k.lower() in rename), name)
-        feats.append(Feature(fid, name, [e for s in members for e in s.entry_points], [],
+        feats.append(Feature(fid, name, [e for s in members for e in s.route_entries], [],
                              {f: c / len(mine) for f, c in sorted(counts.items())}, members, url))
         for f in counts:
             used_by.setdefault(f, []).append(fid)
@@ -267,7 +267,7 @@ def build_feature_map(files, graph, entry_points, symbols, rename: dict | None =
         elif p in shell_reach and p not in {sc.file for sc in ignored}:
             marker[p] = "shell"; shell_set.add(p)
         elif p in ignored_reach:
-            marker[p] = "ignored screens only"; ignored_set.add(p)
+            marker[p] = "ignored pages only"; ignored_set.add(p)
         else:
             marker[p] = "not found"
     file_feature = {f: v[0] for f, v in used_by.items() if len(v) == 1}
@@ -275,13 +275,13 @@ def build_feature_map(files, graph, entry_points, symbols, rename: dict | None =
     by = graph.infos
     for ft in feats:
         seen = set()
-        for sc in ft.screens:
+        for sc in ft.pages:
             for n, p in _sections(graph, by, sc.file, wide, within=reach[sc.file]):
                 if p not in seen:
                     seen.add(p); ft.sections.append((n, p))
-    feats.sort(key=lambda f: (-len(f.screens), f.id))
+    feats.sort(key=lambda f: (-len(f.pages), f.id))
     return FeatureMap(feats, file_feature, {f for f, m in marker.items() if m in ("few", "app-wide")},
-                      sorted(f for f, m in marker.items() if m == "not found"), screens, ignored, used_by, marker,
+                      sorted(f for f, m in marker.items() if m == "not found"), pages, ignored, used_by, marker,
                       shell_set, shell_reach, roots, ignored_set, mode, reach)
 
 
@@ -294,11 +294,11 @@ def _first_string(info, kinds) -> str | None:
     return None
 
 
-def _sections(graph, by, screen_file: str, shared: set, within: set | None = None) -> list[tuple[str, str]]:
+def _sections(graph, by, page_file: str, shared: set, within: set | None = None) -> list[tuple[str, str]]:
     """Sections in depth-first render order: a component's children by the first line that renders them, and a
     shared wrapper's children at the wrapper's position."""
     m = graph.matrices["renders"]
-    out, seen = [], {screen_file}
+    out, seen = [], {page_file}
 
     def visit(u: str, depth: int) -> None:
         if depth >= MAX_SECTION_DEPTH:
@@ -315,7 +315,7 @@ def _sections(graph, by, screen_file: str, shared: set, within: set | None = Non
             else:
                 out.append(k)                           # a section; do not descend
 
-    visit(screen_file, 0)
+    visit(page_file, 0)
     return [(_first_string(by.get(p), _SECTION_KINDS) or _stem(p), p) for p in out]
 
 
@@ -333,12 +333,12 @@ class Loaded:
 
 
 def load_map(root, config=None, framework: str | None = None) -> Loaded:
-    """Scan a repo and build its feature map. `config` is a TOML file in the `.appxray/config.toml` format that replaces
-    `<repo>/.appxray/config.toml` (and detected.toml is then not read). Raises
+    """Scan a repo and build its feature map. `config` is a YAML file in the `.appxray/config.yaml` format that replaces
+    `<repo>/.appxray/config.yaml` (and detected.yaml is then not read). Raises
     `adapters.AmbiguousUrlMap` when two URL maps tie. `framework` overrides the configured one."""
     from pathlib import Path
     from . import config as C
-    from .adapters import find_entry_points, screen_urls
+    from .adapters import find_route_entries, screen_urls
     from .graph import build_graph
     from .scan_js import scan_repo
     from .symbols import build_symbols
@@ -347,10 +347,10 @@ def load_map(root, config=None, framework: str | None = None) -> Loaded:
     st = C.load(root, config)
     files = scan_repo(root, st.value("ignore"))
     graph = build_graph(files)
-    det = find_entry_points(root, framework or st.value("framework"), st.value("extra_entry_points"))
-    urls = screen_urls(root, det.entry_points)
+    det = find_route_entries(root, framework or st.value("framework"), st.value("extra_pages"))
+    urls = screen_urls(root, det.route_entries)
     sym = build_symbols(root, graph)
-    fmap = build_feature_map(files, graph, det.entry_points, sym, rename=st.value("rename"), group=st.value("group"),
+    fmap = build_feature_map(files, graph, det.route_entries, sym, rename=st.value("rename"), group=st.value("group"),
                              shell=st.value("shell") or None, ignore=st.value("entry_ignore"), urls=urls,
                              default_ignore=st.value("default_ignore"), keep=st.value("keep"))
     return Loaded(root, files, graph, det, sym, fmap, st, urls)

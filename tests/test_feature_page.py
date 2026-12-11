@@ -2,6 +2,8 @@
 import re
 import subprocess
 
+import yaml
+
 from appxray.cli import main
 from appxray.features import load_map
 from appxray.feature_page import render
@@ -34,8 +36,8 @@ def build(tmp_path, rename=None):
     subprocess.run(["git", "add", "-A"], cwd=tmp_path)
     cfg = None
     if rename:
-        cfg = tmp_path / "cfg.toml"
-        cfg.write_text("[features]\nrename = {" + ", ".join(f'"{k}" = "{v}"' for k, v in rename.items()) + "}\n")
+        cfg = tmp_path / "cfg.yaml"
+        cfg.write_text(yaml.safe_dump({"features": {"rename": rename}}))
     return load_map(tmp_path, cfg)
 
 

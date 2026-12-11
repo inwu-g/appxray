@@ -1,6 +1,6 @@
 import subprocess
 
-from appxray.adapters import EntryPoint
+from appxray.adapters import RouteEntry
 from appxray.features import MERGE_SIMILARITY, build_feature_map
 from appxray.graph import build_graph
 from appxray.scan_js import scan_repo
@@ -44,11 +44,11 @@ def app():
     files["src/screens/Feed.tsx"] = screen("Feed", ["FeedList", "Post"], "Feed")
     files["src/FeedList.tsx"] = "export const FeedList = () => <ul/>"
     files["src/Post.tsx"] = comp("Post", "Posts")
-    eps = [EntryPoint("react-navigation", n, f"src/screens/{n}.tsx", "src/Nav.tsx", i)
+    eps = [RouteEntry("react-navigation", n, f"src/screens/{n}.tsx", "src/Nav.tsx", i)
            for i, n in enumerate(["Settings", "SettingsAccount", "Feed"])]
     for i in range(7):                                  # filler screens so a file reached by 2 screens is below 30%
         files[f"src/screens/P{i}.tsx"] = screen(f"P{i}", [], None)
-        eps.append(EntryPoint("react-navigation", f"P{i}", f"src/screens/P{i}.tsx", "src/Nav.tsx", 10 + i))
+        eps.append(RouteEntry("react-navigation", f"P{i}", f"src/screens/P{i}.tsx", "src/Nav.tsx", 10 + i))
     return files, eps
 
 
@@ -67,11 +67,11 @@ def test_features_merge_and_names(tmp_path):
     fm = run(tmp_path)
     by = {f.name: f for f in fm.features}
     assert {"Settings", "Feed"} <= set(by)
-    assert sorted(e.route for e in by["Settings"].entry_points) == ["Settings", "SettingsAccount"]
-    assert [e.route for e in by["Feed"].entry_points] == ["Feed"]
+    assert sorted(e.route for e in by["Settings"].route_entries) == ["Settings", "SettingsAccount"]
+    assert [e.route for e in by["Feed"].route_entries] == ["Feed"]
     assert fm.grouping == "similarity"                   # no URLs anywhere
     assert len(fm.features) == 2 + 7                      # Settings, Feed and the 7 fillers
-    assert by["P3"].entry_points[0].route == "P3"         # no text: named from the route
+    assert by["P3"].route_entries[0].route == "P3"         # no text: named from the route
 
 
 def test_shared_layout_is_not_a_section_and_sections_use_text(tmp_path):
@@ -114,7 +114,7 @@ import re
 
 def snapshot(fm):
     """Everything that must not depend on names: groups (by id), owners, section files."""
-    return ({f.id: sorted(e.route for e in f.entry_points) for f in fm.features},
+    return ({f.id: sorted(e.route for e in f.route_entries) for f in fm.features},
             dict(fm.file_feature), {f.id: [p for _, p in f.sections] for f in fm.features})
 
 
@@ -155,7 +155,7 @@ def test_ui_text_never_names_a_feature(tmp_path):
              "src/screens/ProfileList.tsx": "export const ProfileList = () => <div><p>Could not load list</p>"
                                             "<p>Could not load list</p><p>Could not load list</p></div>"}
     fs = make(tmp_path, files)
-    eps = [EntryPoint("react-navigation", "ProfileList", "src/screens/ProfileList.tsx", "src/Nav.tsx", 1)]
+    eps = [RouteEntry("react-navigation", "ProfileList", "src/screens/ProfileList.tsx", "src/Nav.tsx", 1)]
     fm = build(tmp_path, fs, eps)
     assert [f.name for f in fm.features] == ["ProfileList"]
 
@@ -169,7 +169,7 @@ def test_main_screen_is_the_largest_reachable_set(tmp_path):
     files["src/screens/SettingsAccount.tsx"] = screen("SettingsAccount", [*common, "AccountForm", "Extra"], "Account")
     fs = make(tmp_path, files)
     fm = build(tmp_path, fs, eps)
-    f = next(f for f in fm.features if len(f.entry_points) == 2)
+    f = next(f for f in fm.features if len(f.route_entries) == 2)
     assert f.name == "SettingsAccount" and f.id == "src/screens/SettingsAccount.tsx#SettingsAccount"
 
 
@@ -200,10 +200,10 @@ def test_sections_are_in_render_order_not_path_order(tmp_path):
     g = build_graph(fs)
     from appxray.features import _sections
     assert [p for _, p in _sections(g, g.infos, "src/screens/S.tsx", {"src/Layout.tsx"})] == ["src/Z.tsx", "src/A.tsx"]
-    eps = [EntryPoint("react-navigation", "S", "src/screens/S.tsx", "src/Nav.tsx", 1)]
+    eps = [RouteEntry("react-navigation", "S", "src/screens/S.tsx", "src/Nav.tsx", 1)]
     for i in range(5):                                   # with one screen everything it reaches would be shared
         (tmp_path / f"src/screens/F{i}.tsx").write_text("export const F = () => null")
-        eps.append(EntryPoint("react-navigation", f"F{i}", f"src/screens/F{i}.tsx", "src/Nav.tsx", 2 + i))
+        eps.append(RouteEntry("react-navigation", f"F{i}", f"src/screens/F{i}.tsx", "src/Nav.tsx", 2 + i))
     subprocess.run(["git", "add", "-A"], cwd=tmp_path)
     fs = scan_repo(tmp_path)
     assert [p for _, p in next(f for f in build(tmp_path, fs, eps).features if f.name == "S").sections] == ["src/Layout.tsx", "src/Z.tsx", "src/A.tsx"]

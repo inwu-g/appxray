@@ -10,6 +10,8 @@ import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from .check import run as check_run
+
 FEW_MAX = 3                     # "few" = used by 2..3 features; 4+ = app-wide (the feature map's own cut)
 TEMPLATE = Path(__file__).with_name("web.html")
 D3 = Path(__file__).parent / "vendor" / "d3.min.js"
@@ -66,13 +68,13 @@ def _source(f, fm, titles: set) -> tuple[str, bool]:
     """(where this feature came from, whether that is a fallback)."""
     if f.id.startswith("group:"):
         return ("ontology", False) if f.name in titles else ("group (config)", False)
-    if any(e.framework == "manual" for sc in f.screens for e in sc.entry_points):
-        return "entry point (config)", False
+    if any(e.framework == "manual" for sc in f.pages for e in sc.route_entries):
+        return "page (config)", False
     if f.url:
         return "URL section", True
     if fm.grouping == "similarity":
-        return "similar screens", True
-    return "screen without URL", True
+        return "similar pages", True
+    return "page without URL", True
 
 
 def export(ld) -> dict:
@@ -81,8 +83,8 @@ def export(ld) -> dict:
     cat = st.value("catalog") or []
     titles = {c.title for c in cat}
     desc = {c.title: c.description for c in cat}
-    cat_entries = {e for c in cat for e in c.entry_points}
-    config_entries = [e for e in (st.value("extra_entry_points") or []) if e not in cat_entries]
+    cat_entries = {e for c in cat for e in c.pages}
+    config_entries = [e for e in (st.value("extra_pages") or []) if e not in cat_entries]
 
     pair_files: dict[tuple, list] = defaultdict(list)
     for p, ids in fm.used_by.items():
@@ -108,7 +110,7 @@ def export(ld) -> dict:
         features.append({
             "id": f.id, "name": f.name, "url": f.url, "source": source, "fallback": fallback,
             "description": desc.get(f.name, ""), "used": used, "appwide": appwide,
-            "screens": [{"route": s.route, "routes": s.routes, "file": s.file} for s in f.screens],
+            "pages": [{"route": s.route, "routes": s.routes, "file": s.file} for s in f.pages],
             "sections": [{"name": n, "file": p} for n, p in f.sections],
             "own": _group(own, _folder),
             "shared": {k: sorted(v) for k, v in sorted(shared.items())},
@@ -128,22 +130,23 @@ def export(ld) -> dict:
 
     matched = {f["name"] for f in features if f["source"] == "ontology"}
     appwide_files = {p: len(ids) for p, ids in fm.used_by.items() if len(ids) > FEW_MAX}
-    router = [e for e in ld.det.entry_points if e.framework != "manual"]
+    router = [e for e in ld.det.route_entries if e.framework != "manual"]
     head = subprocess.run(["git", "-C", str(ld.root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     return {
         "repo": Path(ld.root).name, "commit": head,
         "start": {
             "ontology": {"found": bool(cat), "files": sorted({c.file for c in cat}), "features": len(matched),
                          "unmatched": [c.name for c in cat if c.title not in matched]},
-            "entry_points": {"count": len(config_entries), "files": config_entries},
-            "router": {"frameworks": [n for n, _ in ld.det.frameworks], "screens": len(router), "unresolved": len(ld.det.unresolved)},
+            "extra_pages": {"count": len(config_entries), "files": config_entries},
+            "router": {"frameworks": [n for n, _ in ld.det.frameworks], "pages": len(router), "unresolved": len(ld.det.unresolved)},
             "grouping": fm.grouping,
         },
         "counts": dict(Counter(fm.marker.values())), "files_total": len(fm.marker),
         "ignored": [{"route": s.route, "file": s.file, "by": [{"pattern": g, "source": src} for g, src in s.ignored_by],
-                     "files": sorted(p for p in ld.symbols.reach(s.starts) if fm.marker.get(p) == "ignored screens only")}
+                     "files": sorted(p for p in ld.symbols.reach(s.starts) if fm.marker.get(p) == "ignored pages only")}
                     for s in fm.ignored],
         "features": features,
+        "checks": [c.as_dict() for c in check_run(ld)],
         "links": [{"a": a, "b": b, "n": len(ps), "files": sorted(ps)} for (a, b), ps in sorted(pair_files.items())],
         "core": _group(appwide_files, lambda p: _folder(p, 3)),
         "core_users": appwide_files,

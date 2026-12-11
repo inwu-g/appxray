@@ -1,7 +1,7 @@
 """`appxray features`: the feature map as one self-contained HTML page (no network; every text is escaped).
 
-feature -> screens -> sections -> files, then separate lists for the files used by a few features (with their names),
-by 4 or more (app-wide), the shell, the files only ignored screens use and the files nobody reaches. Each block starts with one line that
+feature -> pages -> sections -> files, then separate lists for the files used by a few features (with their names),
+by 4 or more (app-wide), the shell, the files only ignored pages use and the files nobody reaches. Each block starts with one line that
 says what is counted and out of what total."""
 from __future__ import annotations
 
@@ -38,16 +38,16 @@ def render(ld) -> str:
 
     note = ""
     if fm.grouping == "similarity":
-        note = ('<p class="note">The app has no URLs at all, so screens are grouped by how much of their code they share '
+        note = ('<p class="note">The app has no URLs at all, so pages are grouped by how much of their code they share '
                 "(similarity grouping), not by URL section.</p>")
     parts.append(
         '<section id="tldr"><h2>TL;DR</h2>'
         f'<p class="def">source files of the current code that are not tests (platform variants count as one file), out of {total:,} such files.</p>'
-        f"<p>{_n(len(fm.features))} features from {_n(len(fm.screens))} screens. A feature is a URL section (the first URL segment; "
-        f"<code>/</code> is Home); a screen is one file registered as a route. {_n(by.get('feature', 0))} files are used by exactly 1 feature, "
+        f"<p>{_n(len(fm.features))} features from {_n(len(fm.pages))} pages. A feature is a URL section (the first URL segment; "
+        f"<code>/</code> is Home); a page is one file registered as a route. {_n(by.get('feature', 0))} files are used by exactly 1 feature, "
         f"{_n(by.get('few', 0))} by 2-3, {_n(by.get('app-wide', 0))} by 4 or more, {_n(by.get('shell', 0))} are the shell, "
-        f"{_n(by.get('ignored screens only', 0))} are used by ignored screens only and {_n(by.get('not found', 0))} are reached by nothing.</p>{note}"
-        f"<p class=\"sub\">Ignored screens: {len(fm.ignored)}"
+        f"{_n(by.get('ignored pages only', 0))} are used by ignored pages only and {_n(by.get('not found', 0))} are reached by nothing.</p>{note}"
+        f"<p class=\"sub\">Ignored pages: {len(fm.ignored)}"
         + (": " + ", ".join(e(f"{s.route} ({', '.join(f'{g}, {src}' for g, src in s.ignored_by)})") for s in fm.ignored) if fm.ignored else "") + ". Shell roots: "
         + (", ".join(f"<code>{e(r)}</code>" for r in fm.shell_roots) or "none") + ".</p></section>")
 
@@ -58,21 +58,21 @@ def render(ld) -> str:
             f'<li data-s="{e(s.route + " " + s.file)}"><b>{e(s.route)}</b>'
             + (f' <span class="sub">{e(s.url)}</span>' if s.url and s.url != s.route else "")
             + (f' <span class="sub">(also {e(", ".join(x for x in s.routes if x != s.route))})</span>' if len(s.routes) > 1 else "")
-            + f' <span class="path">{e(s.file)}</span></li>' for s in f.screens)
+            + f' <span class="path">{e(s.file)}</span></li>' for s in f.pages)
         sec = "".join(f'<li data-s="{e(n + " " + p)}">{e(n)} <span class="path">{e(p)}</span></li>' for n, p in f.sections)
         mine = sorted(p for p, fid in fm.file_feature.items() if fid == f.id)
-        text = " ".join([f.name, f.id, *(s.route + " " + s.file for s in f.screens), *(n + " " + p for n, p in f.sections), *mine])
+        text = " ".join([f.name, f.id, *(s.route + " " + s.file for s in f.pages), *(n + " " + p for n, p in f.sections), *mine])
         feats.append(
-            f'<details data-s="{e(text)}"><summary><b>{e(f.name)}</b><span class="meta">{_n(len(f.screens))} screen{"" if len(f.screens) == 1 else "s"} · '
+            f'<details data-s="{e(text)}"><summary><b>{e(f.name)}</b><span class="meta">{_n(len(f.pages))} page{"" if len(f.pages) == 1 else "s"} · '
             f'{_n(reach_n)} files used · {_n(len(mine))} only this feature</span></summary><div>'
             f'<p class="sub">id <code>{e(f.id)}</code></p>'
-            f"<h4>Screens</h4><ul>{scr}</ul>"
-            f"<h4>Sections, in render order</h4>" + (f"<ol>{sec}</ol>" if sec else '<p class="sub">none: the screen renders no component of its own</p>')
+            f"<h4>Pages</h4><ul>{scr}</ul>"
+            f"<h4>Sections, in render order</h4>" + (f"<ol>{sec}</ol>" if sec else '<p class="sub">none: the page renders no component of its own</p>')
             + f"<details><summary>Files used only by this feature ({len(mine)})</summary><div>{_ul(mine)}</div></details></div></details>")
     parts.append(
         '<section id="features"><h2>Features</h2>'
-        f'<p class="def">per feature: screens = files registered as routes in the feature; files used = source files in the reachable set of any '
-        f"of its screens; only this feature = those that no other feature uses; out of {total:,} source files.</p>" + "".join(feats) + "</section>")
+        f'<p class="def">per feature: pages = files registered as routes in the feature; files used = source files in the reachable set of any '
+        f"of its pages; only this feature = those that no other feature uses; out of {total:,} source files.</p>" + "".join(feats) + "</section>")
 
     few = sorted(p for p, m in fm.marker.items() if m == "few")
     rows = "".join(f'<tr data-s="{e(p + " " + " ".join(names[i] for i in fm.used_by[p]))}"><td class="path">{e(p)}</td>'
@@ -91,9 +91,9 @@ def render(ld) -> str:
         + "</ul></div></details></section>")
 
     for key, title, text in (
-            ("shell", "Shell", "reached from an app root (index, App, a root layout) and by no screen"),
-            ("ignored screens only", "Ignored screens only", "reached only by ignored screens"),
-            ("not found", "Not found", "reached by no screen, no app root and no ignored screen")):
+            ("shell", "Shell", "reached from an app root (index, App, a root layout) and by no page"),
+            ("ignored pages only", "Ignored pages only", "reached only by ignored pages"),
+            ("not found", "Not found", "reached by no page, no app root and no ignored page")):
         fl = sorted(p for p, m in fm.marker.items() if m == key)
         parts.append(
             f'<section id="{key.replace(" ", "-")}"><h2>{title}</h2><p class="def">source files {text}, out of {total:,} source files: {_n(len(fl))}.</p>'

@@ -1,7 +1,7 @@
 import math
 import subprocess
 
-from appxray.adapters import EntryPoint
+from appxray.adapters import RouteEntry
 from appxray.graph import SHARED_THRESHOLD, build_graph, exclusivity, reachable, router_files, shared
 from appxray.scan_js import scan_repo
 
@@ -77,10 +77,10 @@ NAV = {
 
 def test_router_stop_and_navigators(tmp_path):
     g = build_graph(make(tmp_path, NAV))
-    eps = [EntryPoint("react-navigation", "S1", "src/S1.tsx", "src/Nav.tsx", 1),
-           EntryPoint("react-navigation", "S2", "src/S2.tsx", "src/Nav.tsx", 2),
-           EntryPoint("react-navigation", "Tabs", "src/Nav.tsx", "src/Nav.tsx", 3),
-           EntryPoint("react-navigation", "Ghost", None, "src/Nav.tsx", 4)]
+    eps = [RouteEntry("react-navigation", "S1", "src/S1.tsx", "src/Nav.tsx", 1),
+           RouteEntry("react-navigation", "S2", "src/S2.tsx", "src/Nav.tsx", 2),
+           RouteEntry("react-navigation", "Tabs", "src/Nav.tsx", "src/Nav.tsx", 3),
+           RouteEntry("react-navigation", "Ghost", None, "src/Nav.tsx", 4)]
     assert router_files(eps) == {"src/Nav.tsx"}
     assert reachable(g, ["src/S1.tsx"], stop={"src/Nav.tsx"}) == {"src/S1.tsx", "src/util.ts", "src/Nav.tsx"}   # Nav included
     assert reachable(g, ["src/Nav.tsx"], stop={"src/Nav.tsx"}) >= {"src/S1.tsx", "src/S2.tsx"}
@@ -89,7 +89,7 @@ def test_router_stop_and_navigators(tmp_path):
 
 
 def test_file_based_has_no_router_files():
-    eps = [EntryPoint("nextjs-app", "/", "app/page.tsx", "app/page.tsx", 1)]
+    eps = [RouteEntry("nextjs-app", "/", "app/page.tsx", "app/page.tsx", 1)]
     assert router_files(eps) == set()
 
 
@@ -133,9 +133,9 @@ def test_variant_router_and_screen_keep_their_roles(tmp_path):
     files["src/Nav.web.tsx"] = "export const NavWeb = () => 1"                 # a variant of the router file
     files["src/S1.web.tsx"] = "import {S2} from './S2'\nexport const S1 = () => <S2/>"   # a variant of a screen
     g = build_graph(make(tmp_path, files))
-    eps = [EntryPoint("react-navigation", "S1", "src/S1.web.tsx", "src/Nav.web.tsx", 1),
-           EntryPoint("react-navigation", "S2", "src/S2.tsx", "src/Nav.web.tsx", 2),
-           EntryPoint("react-navigation", "Tabs", "src/Nav.web.tsx", "src/Nav.web.tsx", 3)]
+    eps = [RouteEntry("react-navigation", "S1", "src/S1.web.tsx", "src/Nav.web.tsx", 1),
+           RouteEntry("react-navigation", "S2", "src/S2.tsx", "src/Nav.web.tsx", 2),
+           RouteEntry("react-navigation", "Tabs", "src/Nav.web.tsx", "src/Nav.web.tsx", 3)]
     assert router_files(eps) == {"src/Nav.web.tsx"}
     stop = router_files(eps)
     s1 = reachable(g, ["src/S1.web.tsx"], stop=stop)

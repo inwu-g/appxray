@@ -1,4 +1,4 @@
-"""Typed graph over repo files, and the set of files each entry point reaches (its reachable set).
+"""Typed graph over repo files, and the set of files each page reaches (its reachable set).
 
 Rows are the user, columns the used file. Edge kinds:
 
@@ -11,8 +11,8 @@ Rows are the user, columns the used file. Edge kinds:
 Platform variants (`List.tsx`, `List.web.tsx`, `index.native.tsx`) are one node (`Graph.node`): the unsuffixed path if
 it exists, else the first variant; the node has the union of its members' edges and strings.
 
-`exclusivity` is the inverse document frequency of a file over entry points: a file reached by every
-entry point scores 0, a file reached by one scores log(E)."""
+`exclusivity` is the inverse document frequency of a file over pages: a file reached by every
+page scores 0, a file reached by one scores log(E)."""
 from __future__ import annotations
 
 import math
@@ -28,7 +28,7 @@ from .fileinfo import FileInfo
 from .scan_js import variant_key
 
 KINDS = ("renders", "calls_hook", "imports")
-SHARED_THRESHOLD = 0.30        # a file reached by more than this share of entry points is shared; not a user setting
+SHARED_THRESHOLD = 0.30        # a file reached by more than this share of pages is shared; not a user setting
 
 
 @dataclass
@@ -105,10 +105,10 @@ def build_graph(files) -> Graph:
     return Graph(paths, index, mats, variant_of, infos)
 
 
-def router_files(entry_points) -> set[str]:
+def router_files(route_entries) -> set[str]:
     """Files that declare the routes of a code-based adapter (react-navigation, react-router).
     File-based adapters have none: their `declared_in` is the page itself."""
-    return {e.declared_in for e in entry_points if e.framework in _CODE_BASED}   # map to nodes with graph.node
+    return {e.declared_in for e in route_entries if e.framework in _CODE_BASED}   # map to nodes with graph.node
 
 
 def reachable(graph: Graph, start_paths, kinds=KINDS, stop=frozenset()) -> set[str]:
@@ -140,12 +140,12 @@ def _counts(reach: dict) -> dict[str, int]:
 
 
 def exclusivity(reach: dict) -> dict[str, float]:
-    """log(E / n_f) for each reached file: E entry points, n_f of them reach the file."""
+    """log(E / n_f) for each reached file: E pages, n_f of them reach the file."""
     e = len(reach)
     return {f: math.log(e / n) for f, n in _counts(reach).items()}
 
 
 def shared(reach: dict, threshold: float = SHARED_THRESHOLD) -> set[str]:
-    """Files reached by more than `threshold` of the entry points."""
+    """Files reached by more than `threshold` of the pages."""
     e = len(reach)
     return {f for f, n in _counts(reach).items() if n / e > threshold}

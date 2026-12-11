@@ -11,18 +11,18 @@ body { margin: 0; }
 :root {
   --bg: #f3f5f6; --panel: #ffffff; --fg: #14181c; --mute: #5b646d; --line: #d3d9de; --halo: #ffffff;
   --accent: #0f6c7a; --warn: #a2620b; --warn-bg: #fbf1df; --flag: #c2410c;
-  --c-screen: #6b4fc2; --c-few: #2f9fa8; --c-core: #c98a1b; --c-shell: #4d63b8;
+  --c-page: #6b4fc2; --c-few: #2f9fa8; --c-core: #c98a1b; --c-shell: #4d63b8;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0f1215; --panel: #161a1e; --fg: #e6e9ec; --mute: #97a1aa; --line: #2b3137; --halo: #161a1e;
   --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c;
-  --c-screen: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark } }
+  --c-page: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0f1215; --panel: #161a1e; --fg: #e6e9ec; --mute: #97a1aa; --line: #2b3137; --halo: #161a1e;
   --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c;
-  --c-screen: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark }
+  --c-page: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark }
 body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
 .wrap { max-width: 1440px; margin: 0 auto; padding-block: 24px 40px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
@@ -47,6 +47,11 @@ header p { max-width: 90ch; }
 .tier p { font-size: 13px; color: var(--mute); }
 .start-note { grid-column: 1 / -1; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .start-note b { color: var(--warn); }
+.checks { grid-column: 1 / -1; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.checks summary { cursor: pointer; font-weight: 600; }
+.checks.has-error summary { color: var(--flag); }
+.checks ul { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 2px; }
+.checks .rule { font-family: var(--mono); font-size: 11px; color: var(--mute); margin-right: 6px; }
 @media (max-width: 760px) { .start { grid-template-columns: 1fr; } .tier { border-right: 0; border-bottom: 1px solid var(--line); } }
 
 /* stage */
@@ -73,7 +78,7 @@ svg#web:active { cursor: grabbing; }
 .n-shell circle.body { fill: var(--c-shell); fill-opacity: .25; stroke: var(--c-shell); }
 .n-ignored circle.body { fill: currentColor; fill-opacity: .08; stroke: currentColor; stroke-opacity: .5; stroke-dasharray: 2 3; }
 .n-file circle.body { stroke: var(--panel); stroke-width: 1; }
-.n-file.cat-screen circle.body { fill: var(--c-screen); }
+.n-file.cat-page circle.body { fill: var(--c-page); }
 .n-file.cat-few circle.body { fill: var(--c-few); }
 circle.flagring { fill: none; stroke: var(--flag); stroke-width: 2; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
 .badge-bg { fill: var(--flag); }
@@ -101,7 +106,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
 .t-sub { font-size: calc(10.5px / var(--k, 1)); fill: var(--mute); font-family: var(--mono); stroke-width: calc(3px / var(--k, 1)); }
 .t-hull { font-size: calc(15px / var(--k, 1)); font-weight: 700; stroke-width: calc(5px / var(--k, 1)); }
 .t-file { font-size: calc(10px / var(--k, 1)); font-family: var(--mono); stroke-width: calc(3px / var(--k, 1)); }
-.t-screen { font-size: calc(11px / var(--k, 1)); font-weight: 600; stroke-width: calc(3px / var(--k, 1)); }
+.t-page { font-size: calc(11px / var(--k, 1)); font-weight: 600; stroke-width: calc(3px / var(--k, 1)); }
 .t-edge { font-size: calc(10px / var(--k, 1)); font-family: var(--mono); fill: var(--mute); stroke-width: calc(3px / var(--k, 1)); }
 
 /* panel */
@@ -130,7 +135,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
   <header>
     <div class="eyebrow" id="eyebrow">feature web</div>
     <h1 id="title">Feature map</h1>
-    <p class="mute">Features are nodes; a line means two features share files that at most one other feature uses. Click a feature to open it into its screens and files, with the real links between them. Open several to see how they touch.</p>
+    <p class="mute">Features are nodes; a line means two features share files that at most one other feature uses. Click a feature to open it into its pages and files, with the real links between them. Open several to see how they touch.</p>
   </header>
 
   <section class="start" id="start" aria-label="What this map was built from"></section>
@@ -145,7 +150,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
         <button class="btn" id="collapse" type="button">Close all</button>
         <button class="btn" id="fit" type="button">Fit</button>
       </div>
-      <svg id="web" role="img" aria-label="Graph of the app's features; each opens into its screens and files"></svg>
+      <svg id="web" role="img" aria-label="Graph of the app's features; each opens into its pages and files"></svg>
       <div class="hint">Click a feature to open it · scroll to zoom · drag to pan · drag a node to move it</div>
     </div>
     <aside class="panel" id="panel" aria-live="polite"></aside>
@@ -183,29 +188,37 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
   const tier = (cls, title, status, text) => h("div", { class: "tier " + cls },
     h("div", { class: "t" }, title, h("span", { class: "s" }, status)), h("p", {}, text));
   const fbText = S.grouping === "similarity"
-    ? `${S.router.screens} screens found, but none has a URL, so screens that reach the same files are grouped. Dashed outline.`
-    : `${S.router.screens} screens found by the router (${S.router.frameworks.join(", ") || "none detected"}), grouped by the first part of their URL. Dashed outline.`;
+    ? `${S.router.pages} pages found, but none has a URL, so pages that reach the same files are grouped. Dashed outline.`
+    : `${S.router.pages} pages found by the router (${S.router.frameworks.join(", ") || "none detected"}), grouped by the first part of their URL. Dashed outline.`;
   $("start").append(
     tier(S.ontology.found ? "on" : "off", "1 · Feature ontology", S.ontology.found ? `${nOnt} features` : "not found",
       S.ontology.found
-        ? `From ${S.ontology.files.join(", ")}.` + (S.ontology.unmatched.length ? ` Named but matched no screen: ${S.ontology.unmatched.join(", ")}.` : "")
+        ? `From ${S.ontology.files.join(", ")}.` + (S.ontology.unmatched.length ? ` Named but matched no page: ${S.ontology.unmatched.join(", ")}.` : "")
         : "No catalog-info.yaml with Feature entries. This is the preferred start: the people who know the product name the features. `appxray catalog` writes a draft to edit."),
-    tier(nCfg ? "on" : "off", "2 · Entry points and groups you set", nCfg ? `${nCfg} features` : "none",
-      nCfg ? `From .appxray/config.toml${S.entry_points.count ? ": " + S.entry_points.files.map(short).join(", ") : ""}. Solid outline.` : "No extra entry points or groups in .appxray/config.toml."),
+    tier(nCfg ? "on" : "off", "2 · Pages and groups you set", nCfg ? `${nCfg} features` : "none",
+      nCfg ? `From .appxray/config.yaml${S.extra_pages.count ? ": " + S.extra_pages.files.map(short).join(", ") : ""}. Solid outline.` : "No extra pages or groups in .appxray/config.yaml."),
     tier(nFb ? "fallback" : "off", "3 · Fallback", `${nFb} features`, fbText),
     h("div", { class: "start-note" }, nFb
       ? [h("b", {}, nFb === D.features.length ? "This whole map is fallback. " : `${nFb} of ${D.features.length} features are fallback. `),
          "They come from URL grouping, not from a feature list anyone wrote. Name features in catalog-info.yaml to replace them."]
       : "Every feature comes from the ontology or your config.")
   );
+  const CK = D.checks || [], LV = ["error", "warning", "suggestion", "list"];
+  const LVN = { error: ["error", "errors"], warning: ["warning", "warnings"], suggestion: ["suggestion", "suggestions"], list: ["unclaimed", "unclaimed"] };
+  const LVH = { error: "Errors: fix these before trusting the map", warning: "Warnings", suggestion: "Suggestions (never applied)", list: "Not in a named feature" };
+  if (CK.length) $("start").append(h("details", { class: "checks" + (CK.some(c => c.level === "error") ? " has-error" : "") },
+    h("summary", {}, "Ontology check: " + LV.map(l => [l, CK.filter(c => c.level === l).length]).filter(([, n]) => n)
+      .map(([l, n]) => `${n} ${LVN[l][n === 1 ? 0 : 1]}`).join(" · ") + "  (the same list as `appxray check`)"),
+    LV.filter(l => CK.some(c => c.level === l)).flatMap(l => [h("div", { class: "sub" }, LVH[l]),
+      h("ul", {}, CK.filter(c => c.level === l).map(c => h("li", {}, h("span", { class: "rule" }, `rule ${c.rule}`), c.message)))])));
 
   // ---------------------------------------------------------------- indexes
   const F = Object.fromEntries(D.features.map(f => [f.name, f]));
   const owner = {};           // path -> feature name, for files only one feature uses
-  const screenOf = {};        // path -> feature name, for screen files
+  const pageOf = {};        // path -> feature name, for page files
   D.features.forEach(f => {
     Object.values(f.own).flat().forEach(p => owner[p] = f.name);
-    f.screens.forEach(s => { screenOf[s.file] = f.name; });
+    f.pages.forEach(s => { pageOf[s.file] = f.name; });
   });
   const flagsBy = {};
   for (const [p, v] of Object.entries(FLAGS)) (flagsBy[v.feature] ||= []).push(p);
@@ -221,7 +234,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
   let nodes = [], links = [], hulls = [], adj = new Map();
   const getNode = (id, init) => { let n = cache.get(id); if (!n) { n = { id, ...init() }; cache.set(id, n); } return n; };
 
-  // An open feature keeps a small hub node (its links to closed features stay on it) and shows its screens and the
+  // An open feature keeps a small hub node (its links to closed features stay on it) and shows its pages and the
   // files only it uses around the hub. A file shared by 2-3 features appears once at least two of them are open.
   function build() {
     const vis = new Map();
@@ -234,18 +247,18 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
       add(hub);
       if (!hub.open) continue;
       const seed = () => ({ x: (hub.x ?? 0) + (Math.random() - .5) * 60, y: (hub.y ?? 0) + (Math.random() - .5) * 60 });
-      const files = [...f.screens.map(s => s.file), ...Object.values(f.own).flat()];
+      const files = [...f.pages.map(s => s.file), ...Object.values(f.own).flat()];
       for (const p of Object.values(f.shared).flat()) if ((D.used_by[p] || []).filter(u => open.has(u)).length >= 2) files.push(p);
       hub.nfiles = new Set(files).size;
       for (const p of new Set(files)) {
-        const cat = screenOf[p] ? "screen" : owner[p] ? "own" : "few";
-        add(getNode("P:" + p, () => ({ kind: "file", path: p, name: short(p), cat, home: owner[p] || screenOf[p] || null,
-          r: cat === "screen" ? 7 : 4.5, ...seed() })));
+        const cat = pageOf[p] ? "page" : owner[p] ? "own" : "few";
+        add(getNode("P:" + p, () => ({ kind: "file", path: p, name: short(p), cat, home: owner[p] || pageOf[p] || null,
+          r: cat === "page" ? 7 : 4.5, ...seed() })));
       }
     }
     add(getNode("C:core", () => ({ kind: "core", name: "Shared core", r: 6 + 0.9 * Math.sqrt(Object.keys(D.core_users).length) })));
     add(getNode("C:shell", () => ({ kind: "shell", name: "App shell", r: 6 + 0.9 * Math.sqrt(D.counts.shell || 0) })));
-    if (D.ignored.length) add(getNode("C:ignored", () => ({ kind: "ignored", name: "Ignored screens", r: 6 + 0.9 * Math.sqrt(D.counts["ignored screens only"] || 0) })));
+    if (D.ignored.length) add(getNode("C:ignored", () => ({ kind: "ignored", name: "Ignored pages", r: 6 + 0.9 * Math.sqrt(D.counts["ignored pages only"] || 0) })));
     nodes = [...vis.values()];
 
     links = [];
@@ -254,7 +267,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     for (const [a, b, kind] of D.edges) {
       const va = vis.has("P:" + a), vb = vis.has("P:" + b);
       if (va && vb) { links.push({ source: "P:" + a, target: "P:" + b, type: kind }); continue; }
-      const fa = owner[a] || screenOf[a], fb = owner[b] || screenOf[b];
+      const fa = owner[a] || pageOf[a], fb = owner[b] || pageOf[b];
       if (va && fb && fa && fa !== fb && open.has(fa) && !open.has(fb)) { const k = fa + "|" + fb; agg.set(k, (agg.get(k) || 0) + 1); }
     }
     for (const [k, n] of agg) { const [s, t] = k.split("|"); links.push({ source: "F:" + s, target: "F:" + t, type: "tofeat", n }); }
@@ -348,11 +361,11 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     }).attr("transform", d => `translate(${d.r * .72},${-d.r * .72})`)
       .call(g => { g.select("circle").attr("r", 8); g.select("text").text(d => flagsBy[d.name].length); });
     nodeSel.selectAll("text.lbl").data(d => [d]).join("text")
-      .attr("class", d => "lbl " + (d.kind === "file" ? (d.cat === "screen" ? "t-screen" : "t-file") : "t-feat"))
-      .attr("dy", d => d.kind === "file" ? (d.cat === "screen" ? -(d.r + 5) : -(d.r + 3)) : d.r + 15)
-      .text(d => d.kind === "file" ? (d.cat === "screen" ? screenName(d.path) : d.name) : d.name);
+      .attr("class", d => "lbl " + (d.kind === "file" ? (d.cat === "page" ? "t-page" : "t-file") : "t-feat"))
+      .attr("dy", d => d.kind === "file" ? (d.cat === "page" ? -(d.r + 5) : -(d.r + 3)) : d.r + 15)
+      .text(d => d.kind === "file" ? (d.cat === "page" ? pageName(d.path) : d.name) : d.name);
     nodeSel.selectAll("text.nsub").data(d => d.kind === "file" ? [] : [d]).join("text").attr("class", "nsub t-sub").attr("dy", d => d.r + 28)
-      .text(d => d.kind === "feature" ? `${fmt(d.f.used)} files` : d.kind === "core" ? `${fmt(Object.keys(D.core_users).length)} files used by 4+` : d.kind === "ignored" ? `${D.ignored.length} screen${D.ignored.length === 1 ? "" : "s"}` : `${fmt(D.counts.shell || 0)} files`);
+      .text(d => d.kind === "feature" ? `${fmt(d.f.used)} files` : d.kind === "core" ? `${fmt(Object.keys(D.core_users).length)} files used by 4+` : d.kind === "ignored" ? `${D.ignored.length} page${D.ignored.length === 1 ? "" : "s"}` : `${fmt(D.counts.shell || 0)} files`);
     nodeSel.selectAll("title").data(d => [d]).join("title").text(d => d.path || d.name);
     nodeSel.on("click", (e, d) => { e.stopPropagation(); clickNode(d); })
       .on("mouseenter", (e, d) => hover(d)).on("mouseleave", () => hover(null))
@@ -374,7 +387,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     sim.alpha(0.02).restart();
     labelVis();
   }
-  const screenName = p => { const f = F[screenOf[p]]; const s = f?.screens.find(s => s.file === p); return s ? (s.route.includes("/") ? short(s.route) : s.route) : short(p); };
+  const pageName = p => { const f = F[pageOf[p]]; const s = f?.pages.find(s => s.file === p); return s ? (s.route.includes("/") ? short(s.route) : s.route) : short(p); };
   function linkTitle(l) {
     if (l.type === "tofeat") return `${l.source.name || l.source} files use ${l.n} file${l.n === 1 ? "" : "s"} that only ${l.target.name || l.target} uses`;
     const nm = x => (typeof x === "object" ? (x.path || x.name) : x).replace(/^[A-Z]:/, "");
@@ -406,7 +419,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
   }
   function labelVis() {
     if (!nodeSel) return;
-    nodeSel.selectAll("text.lbl, text.nsub").style("display", d => d.open ? "none" : d.kind !== "file" || d.cat === "screen" || K > 1.7 || d === selected ? null : "none");
+    nodeSel.selectAll("text.lbl, text.nsub").style("display", d => d.open ? "none" : d.kind !== "file" || d.cat === "page" || K > 1.7 || d === selected ? null : "none");
     edgeLbl?.style("display", K > 0.35 ? null : "none");
   }
 
@@ -455,7 +468,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     svg.transition().duration(ms).call(zoom.transform, d3.zoomIdentity.translate(r.width / 2 - k * (x0 + x1) / 2, r.height / 2 - k * (y0 + y1) / 2).scale(k));
   }
   function openFor(path) {
-    const names = owner[path] || screenOf[path] ? [owner[path] || screenOf[path]] : (D.used_by[path] || []).length <= 3 ? D.used_by[path] || [] : [];
+    const names = owner[path] || pageOf[path] ? [owner[path] || pageOf[path]] : (D.used_by[path] || []).length <= 3 ? D.used_by[path] || [] : [];
     if (!names.length) return null;
     if (names.some(n => !open.has(n))) { names.forEach(n => open.add(n)); render(); }
     return cache.get("P:" + path);
@@ -482,14 +495,14 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     p.append(h("div", { class: "sub" }, "overview"), h("h2", {}, `${D.features.length} features, ${D.links.length} links`),
       h("dl", { class: "kv" },
         h("dt", {}, "app files"), h("dd", {}, fmt(D.files_total)),
-        ...[["feature", "used by 1 feature"], ["few", "used by 2–3"], ["app-wide", "used by 4+ (shared core)"], ["shell", "app shell"], ["ignored screens only", "ignored screens only"], ["not found", "reached by nothing"]]
+        ...[["feature", "used by 1 feature"], ["few", "used by 2–3"], ["app-wide", "used by 4+ (shared core)"], ["shell", "app shell"], ["ignored pages only", "ignored pages only"], ["not found", "reached by nothing"]]
           .flatMap(([k, t]) => [h("dt", {}, t), h("dd", {}, fmt(D.counts[k] || 0))])),
       h("div", { class: "sub" }, "legend"),
       h("div", { class: "legend" },
         L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-opacity=".7"/>', "feature from your ontology or config"),
         L('<circle cx="15" cy="7" r="6" fill="#7a9" stroke="currentColor" stroke-dasharray="3 2" stroke-opacity=".7"/>', "feature from the URL fallback"),
         L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".5" stroke-width="3"/>', "features share files (number = how many)"),
-        L('<circle cx="15" cy="7" r="5" fill="var(--c-screen)"/>', "screen"),
+        L('<circle cx="15" cy="7" r="5" fill="var(--c-page)"/>', "page"),
         L('<circle cx="15" cy="7" r="4" fill="#7a9"/>', "file only this feature uses (feature colour)"),
         L('<circle cx="15" cy="7" r="4" fill="var(--c-few)"/>', "file shared with 1–2 other features"),
         L('<line x1="2" y1="7" x2="28" y2="7" stroke="currentColor" stroke-opacity=".5"/>', "renders"),
@@ -509,7 +522,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
       ...(f.description ? [h("p", { class: "mute" }, f.description)] : []),
       h("div", { class: "chips" }, h("button", { type: "button", on: { click: () => { if (isOpen) open.delete(f.name); else open.add(f.name); render(); panelFeature(f); } } }, isOpen ? "Close this feature" : "Open into files")),
       h("dl", { class: "kv" },
-        h("dt", {}, "screens"), h("dd", {}, f.screens.length),
+        h("dt", {}, "pages"), h("dd", {}, f.pages.length),
         h("dt", {}, "files used, total"), h("dd", {}, fmt(f.used)),
         h("dt", {}, "only this feature"), h("dd", {}, fmt(Object.values(f.own).flat().length)),
         h("dt", {}, "shared with 1–2 others"), h("dd", {}, fmt(Object.values(f.shared).flat().length)),
@@ -519,13 +532,13 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     const nb = D.links.filter(l => idOf[l.a] === f.name || idOf[l.b] === f.name).sort((a, b) => b.n - a.n);
     if (nb.length) p.append(h("div", { class: "sub" }, "connected features"), h("ul", { class: "list" },
       nb.map(l => h("li", {}, h("button", { type: "button", on: { click: () => showLink(l) } }, h("span", { class: "cnt" }, `${l.n} files`), idOf[l.a] === f.name ? idOf[l.b] : idOf[l.a])))));
-    p.append(h("div", { class: "sub" }, "screens"), h("ul", { class: "list" }, f.screens.map(s => fileBtn(s.file, s.route.includes("/") ? null : s.route))));
+    p.append(h("div", { class: "sub" }, "pages"), h("ul", { class: "list" }, f.pages.map(s => fileBtn(s.file, s.route.includes("/") ? null : s.route))));
   }
   function panelFile(path) {
     const p = P(), users = D.used_by[path] || [];
-    const cat = screenOf[path] ? "screen" : owner[path] ? "only one feature uses it" : users.length <= 3 ? `shared by ${users.length} features` : "shared core";
+    const cat = pageOf[path] ? "page" : owner[path] ? "only one feature uses it" : users.length <= 3 ? `shared by ${users.length} features` : "shared core";
     p.append(h("div", { class: "sub" }, "file · " + cat), h("h2", { class: "mono" }, base(path)), h("p", { class: "mono mute" }, path), flagBox(path),
-      h("div", { class: "sub" }, users.length ? `used by ${users.length} feature${users.length === 1 ? "" : "s"}` : "used by no feature screen"),
+      h("div", { class: "sub" }, users.length ? `used by ${users.length} feature${users.length === 1 ? "" : "s"}` : "used by no feature page"),
       h("div", { class: "chips" }, users.map(featBtn)));
     const out = D.edges.filter(e => e[0] === path), inn = D.edges.filter(e => e[1] === path);
     const verb = { renders: "renders", calls_hook: "calls hook in", imports: "imports" };
@@ -537,21 +550,21 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     const p = P(), core = kind === "core", groups = core ? D.core : D.shell;
     p.append(h("div", { class: "sub" }, core ? "shared core" : "app shell"), h("h2", {}, core ? "Shared core" : "App shell"),
       h("p", { class: "mute" }, core ? "Files used by 4 or more features. A change here can reach most of the app, so they are counted once here and not drawn inside features." :
-        "Code that starts the app and wraps every screen (providers, layout). No screen imports it, so no feature owns it."),
+        "Code that starts the app and wraps every page (providers, layout). No page imports it, so no feature owns it."),
       h("div", { class: "sub" }, "largest folders"),
       h("ul", { class: "list" }, Object.entries(groups).sort((a, b) => b[1].length - a[1].length).slice(0, 30).map(([d, ps]) =>
         h("li", {}, h("button", { type: "button", on: { click: () => listFiles(d, ps) } }, h("span", { class: "cnt" }, ps.length), d)))));
   }
   function panelIgnored() {
     const p = P(), byDefault = D.ignored.some(i => i.by.some(b => b.source === "default"));
-    p.append(h("div", { class: "sub" }, "not counted as features"), h("h2", {}, "Ignored screens"),
-      h("p", { class: "mute" }, "These screens matched an ignore pattern, so they are in no feature. The tag shows the pattern and where it came from: appxray's default list, or your config."),
+    p.append(h("div", { class: "sub" }, "not counted as features"), h("h2", {}, "Ignored pages"),
+      h("p", { class: "mute" }, "These pages matched an ignore pattern, so they are in no feature. The tag shows the pattern and where it came from: appxray's default list, or your config."),
       h("ul", { class: "list" }, D.ignored.map(i => h("li", {},
         h("div", {}, h("b", {}, i.route), " ", i.by.map(b => h("span", { class: "badge fb" }, `${b.pattern} · ${b.source}`))),
         h("div", { class: "mono mute", style: "overflow-wrap:anywhere" }, i.file)))));
-    if (byDefault) p.append(h("p", { class: "note" }, 'To bring a screen back, add its route to .appxray/config.toml: [entry_points] keep = ["<route>"]. To turn the default list off: default_ignore = false.'));
+    if (byDefault) p.append(h("p", { class: "note" }, 'To bring a page back, list its route under pages: keep: in .appxray/config.yaml. To turn the default list off: pages: default_ignore: false.'));
     const files = [...new Set(D.ignored.flatMap(i => i.files))].sort();
-    p.append(h("div", { class: "sub" }, `files used by ignored screens only (${files.length})`), h("ul", { class: "list" }, files.map(x => fileBtn(x, null))));
+    p.append(h("div", { class: "sub" }, `files used by ignored pages only (${files.length})`), h("ul", { class: "list" }, files.map(x => fileBtn(x, null))));
   }
   function listFiles(title, ps) {
     const p = P();

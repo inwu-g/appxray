@@ -1,61 +1,38 @@
 """`appxray init` / `appxray config`: the files in `.appxray/` and the settings merged from them.
 
-  detected.toml  what appxray found (framework, routes, features); rewritten on every `appxray init`
-  config.toml    what the user decided; created once, never overwritten
+  detected.yaml  what appxray found (framework, routes, features); rewritten on every `appxray init`
+  config.yaml    what the user decided; created once, never overwritten
   load(repo)     default < detected < config, each value with the source it came from"""
 from __future__ import annotations
 
 import json
-import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+import yaml
+
 from . import catalog
 from .datadir import data_dir
 
-# Screens that are almost never product features. A match is shown on the map, with its pattern, and can be undone with
-# `[entry_points] keep` (one glob) or `default_ignore = false` (all of them).
+# Pages that are almost never product features. A match is shown on the map, with its pattern, and can be undone with
+# `pages: keep:` (one glob) or `default_ignore: false` (all of them).
 DEFAULT_IGNORE = ["/debug", "/debug/*", "/dev", "/dev/*", "/sys/*", "*Tester"]
 
-DEFAULTS = {"framework": None, "rename": {}, "ignore": [], "extra_entry_points": [],
+# Every key config.yaml may hold; anything else is an error, so a typo is never silently ignored.
+KNOWN = {"framework": (), "shell": (), "features": ("rename", "group"), "pages": ("extra", "ignore", "keep", "default_ignore"),
+         "ignore": ("paths",)}
+
+DEFAULTS = {"framework": None, "rename": {}, "ignore": [], "extra_pages": [],
             "shell": [], "entry_ignore": [], "default_ignore": DEFAULT_IGNORE, "keep": [], "group": {}, "catalog": []}
 
 
-# ---------------------------------------------------------------- TOML writer (no dependency)
-def _scalar(v) -> str:
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    return json.dumps(str(v), ensure_ascii=False)
-
-
-def _inline(v) -> str:
-    if isinstance(v, dict):
-        return "{ " + ", ".join(f"{_scalar(k)} = {_inline(x)}" for k, x in v.items()) + " }"
-    if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(_inline(x) for x in v) + "]"
-    return _scalar(v)
+class ConfigError(ValueError):
+    """A config file that cannot be used; the message names the file."""
 
 
 def dumps(data: dict) -> str:
-    """Write a dict as TOML: scalars and lists first, then `[table]` sections, then `[[array of tables]]`."""
-    lines: list[str] = []
-
-    def emit(d: dict, prefix: str = "") -> None:
-        for k, v in d.items():
-            if not isinstance(v, dict) and not (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
-                lines.append(f"{_scalar(k)} = {_inline(v)}")
-        for k, v in d.items():
-            if isinstance(v, dict):
-                lines.extend(["", f"[{prefix}{_scalar(k)}]"]); emit(v, f"{prefix}{_scalar(k)}.")
-            elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
-                for item in v:
-                    lines.extend(["", f"[[{prefix}{_scalar(k)}]]"]); emit(item, f"{prefix}{_scalar(k)}.")
-
-    emit(data)
-    return "\n".join(lines).lstrip("\n") + "\n"
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, default_flow_style=False, width=120)
 
 
 # ---------------------------------------------------------------- settings
@@ -75,18 +52,54 @@ class Settings:
 
 
 def _read(path: Path) -> dict:
-    return tomllib.loads(path.read_text()) if path.exists() else {}
+    if not path.exists():
+        if path.name == "config.yaml" and path.with_name("config.toml").exists():
+            raise ConfigError(f"{path.with_name('config.toml')}: appxray now reads {path.name} (YAML; the README lists the settings); "
+                              "convert the file and rename it")
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as e:
+        raise ConfigError(f"{path}: not valid YAML ({e.__class__.__name__})") from e
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}: expected settings (key: value), got a {type(data).__name__}")
+    return data
+
+
+def _list(v, where: str) -> list:
+    """A list setting; one string is read as a list of one (`extra: src/Login.tsx`)."""
+    if isinstance(v, str):
+        return [v]
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise ConfigError(f"{where}: expected a list of strings")
+    return list(v)
+
+
+def _dict(v, where: str) -> dict:
+    if not isinstance(v, dict) or not all(isinstance(k, str) and isinstance(x, str) for k, x in v.items()):
+        raise ConfigError(f"{where}: expected `\"old\": \"new\"` pairs")
+    return dict(v)
+
+
+def _section(user: dict, key: str, path) -> dict:
+    v = user.get(key) or {}
+    if not isinstance(v, dict):
+        raise ConfigError(f"{path}: `{key}` should hold settings (key: value)")
+    return v
 
 
 def load(repo: Path, config: Path | None = None) -> Settings:
-    """Settings of a repo. `config` replaces `<repo>/.appxray/config.toml` (same format)."""
+    """Settings of a repo. `config` replaces `<repo>/.appxray/config.yaml` (same format)."""
     d = data_dir(Path(repo))
-    detected, user = ({} if config else _read(d / "detected.toml")), _read(Path(config) if config else d / "config.toml")
+    cfg_path = Path(config) if config else d / "config.yaml"
+    detected, user = ({} if config else _read(d / "detected.yaml")), _read(cfg_path)
     s = Settings()
     if detected.get("framework"):
         s.set("framework", detected["framework"], "detected")
     if user.get("framework"):
-        s.set("framework", user["framework"], "user")
+        s.set("framework", str(user["framework"]), "user")
     cat = catalog.load(repo)                                            # the feature ontology, if the repo has one
     if cat:
         group, extra = catalog.as_settings(cat)
@@ -94,24 +107,34 @@ def load(repo: Path, config: Path | None = None) -> Settings:
         if group:
             s.set("group", group, "catalog")
         if extra:
-            s.set("extra_entry_points", extra, "catalog")
-    feats = user.get("features", {})
+            s.set("extra_pages", extra, "catalog")
+    if "entry_points" in user:
+        raise ConfigError(f"{cfg_path}: `entry_points` is now `pages` (extra, ignore, keep, default_ignore); `shell` moved to the top level")
+    feats, ign, ep = (_section(user, k, cfg_path) for k in ("features", "ignore", "pages"))
+    for where, got, allowed in (("", user, KNOWN), ("features.", feats, KNOWN["features"]), ("pages.", ep, KNOWN["pages"]),
+                                ("ignore.", ign, KNOWN["ignore"])):
+        unknown = sorted(set(got) - set(allowed))
+        if unknown:
+            raise ConfigError(f"{cfg_path}: unknown setting {', '.join(where + str(k) for k in unknown)} "
+                              f"(known: {', '.join(where + k for k in allowed)})")
     if feats.get("rename"):
-        s.set("rename", dict(feats["rename"]), "user")
-    if user.get("ignore", {}).get("paths"):
-        s.set("ignore", list(user["ignore"]["paths"]), "user")
-    if user.get("entry_points", {}).get("extra"):
-        _merge(s, "extra_entry_points", list(user["entry_points"]["extra"]))
-    if user.get("entry_points", {}).get("shell"):
-        s.set("shell", list(user["entry_points"]["shell"]), "user")
-    if user.get("entry_points", {}).get("ignore"):
-        s.set("entry_ignore", list(user["entry_points"]["ignore"]), "user")
-    if user.get("entry_points", {}).get("keep"):
-        s.set("keep", list(user["entry_points"]["keep"]), "user")
-    if user.get("entry_points", {}).get("default_ignore") is False:
+        s.set("rename", _dict(feats["rename"], f"{cfg_path}: features.rename"), "user")
+    if ign.get("paths"):
+        s.set("ignore", _list(ign["paths"], f"{cfg_path}: ignore.paths"), "user")
+    if ep.get("extra"):
+        _merge(s, "extra_pages", _list(ep["extra"], f"{cfg_path}: pages.extra"))
+    if user.get("shell"):
+        s.set("shell", _list(user["shell"], f"{cfg_path}: shell"), "user")
+    if ep.get("ignore"):
+        s.set("entry_ignore", _list(ep["ignore"], f"{cfg_path}: pages.ignore"), "user")
+    if ep.get("keep"):
+        s.set("keep", _list(ep["keep"], f"{cfg_path}: pages.keep"), "user")
+    if "default_ignore" in ep and ep["default_ignore"] not in (True, False):
+        raise ConfigError(f"{cfg_path}: pages.default_ignore should be true or false")
+    if ep.get("default_ignore") is False:
         s.set("default_ignore", [], "user")
     if feats.get("group"):
-        _merge(s, "group", dict(feats["group"]))
+        _merge(s, "group", _dict(feats["group"], f"{cfg_path}: features.group"))
     return s
 
 
@@ -138,18 +161,37 @@ def detected_data(det, fmap) -> dict:
         "framework": det.frameworks[0][0] if det.frameworks else "",
         "evidence": "; ".join(e for _, e in det.frameworks),
         "routes": [{"route": e.route, "file": e.file, **({} if e.file else {"unresolved": True}),
-                    "declared_in": e.declared_in, "line": e.line} for e in det.entry_points],
-        "features": [{"name": f.name, "entry_points": [e.route for e in f.entry_points], "files": len(f.files),
+                    "declared_in": e.declared_in, "line": e.line} for e in det.route_entries],
+        "features": [{"name": f.name, "routes": [e.route for e in f.route_entries], "files": len(f.files),
                       "sections": [{"name": n, "file": p} for n, p in f.sections]} for f in fmap.features],
     }
 
 
 def _config_text(framework, rename, ignore) -> str:
-    out = ["# Edit freely: `appxray init` never overwrites this file. See `appxray config <repo>` for the effective values.",
-           f"framework = {_scalar(framework)}" if framework else '# framework = "react-navigation"', ""]
-    out += ["[features]", f"rename = {_inline(rename)}", "",
-            "[ignore]", f"paths = {_inline(ignore)}", "", "[entry_points]", "extra = []", ""]
-    return "\n".join(out)
+    """The first config.yaml: the answers given, plus every other setting commented out with an example."""
+    fw = f"framework: {json.dumps(framework)}" if framework else "# framework: react-navigation        # skip detection"
+    ren = "\n".join(f"    {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}" for k, v in rename.items())
+    paths = "\n".join(f"    - {json.dumps(p, ensure_ascii=False)}" for p in ignore)
+    return f"""# Edit freely: `appxray init` never overwrites this file. `appxray config <repo>` shows the effective values.
+# Quote globs: in YAML a value that starts with * must be in quotes ("*Tester").
+{fw}
+
+features:
+  rename:{"" if rename else " {}"}{chr(10) + ren if rename else "                          # settings: Account"}
+  # group:                              # move pages (route or URL glob) into a feature
+  #   "/help/*": Support
+
+pages:
+  extra: []                             # pages the router does not list (a modal, a sheet), e.g. src/LoginModal.tsx
+  # ignore: ["/old/*"]                  # more routes that are not features (adds to the default list)
+  # keep: ["/dev/*"]                    # undo a default ignore for these routes
+  # default_ignore: false               # turn the default list off
+
+# shell: [src/App.tsx]                  # files that start the app (default: detected)
+
+ignore:
+  paths:{"" if ignore else " []"}{chr(10) + paths if ignore else "                            # never read these, e.g. src/generated/"}
+"""
 
 
 def _top_folders(paths, n=3) -> list[tuple[str, int]]:
@@ -171,10 +213,10 @@ def init(root: Path, yes: bool = False, framework: str | None = None) -> int:
     det, fmap = ld.det, ld.fmap
 
     fws = ", ".join(f"{n} ({e})" for n, e in det.frameworks) or "none detected"
-    print(f"Framework: {fws}\nRoutes: {len(det.entry_points)}  ·  {len(fmap.features)} features ({fmap.grouping} grouping)  ·  "
+    print(f"Framework: {fws}\nRoutes: {len(det.route_entries)}  ·  {len(fmap.features)} features ({fmap.grouping} grouping)  ·  "
           f"{len(det.unresolved)} unresolved routes  ·  {len(fmap.unreached)} unreached files")
     for i, f in enumerate(fmap.features, 1):
-        print(f"  {i:>2}. {f.name}  ({len(f.entry_points)} screens, {len(f.files)} files)")
+        print(f"  {i:>2}. {f.name}  ({len(f.route_entries)} routes, {len(f.files)} files)")
     for e in det.unresolved:
         print(f"  unresolved: {e.route}  (declared in {e.declared_in}:{e.line})")
     if fmap.unreached:
@@ -194,15 +236,16 @@ def init(root: Path, yes: bool = False, framework: str | None = None) -> int:
 
     d = data_dir(root)
     d.mkdir(exist_ok=True)
-    (d / "detected.toml").write_text(dumps(detected_data(det, fmap)))
-    cfg = d / "config.toml"
+    (d / "detected.yaml").write_text("# Written by `appxray init`; rewritten every time. Your settings go in config.yaml.\n"
+                                      + dumps(detected_data(det, fmap)))
+    cfg = d / "config.yaml"
     if cfg.exists():
-        print(f"{cfg} exists and was left unchanged; detected.toml was rewritten (diff it against your config to see what moved).")
+        print(f"{cfg} exists and was left unchanged; detected.yaml was rewritten (diff it against your config to see what moved).")
         if rename or ignore:
-            print("Answers not saved; add them to config.toml:\n" + _config_text(framework, rename, ignore))
+            print("Answers not saved; add them to config.yaml:\n" + _config_text(framework, rename, ignore))
     else:
         cfg.write_text(_config_text(framework, rename, ignore))
-        print(f"Wrote {d / 'detected.toml'} and {cfg}")
+        print(f"Wrote {d / 'detected.yaml'} and {cfg}")
     gi = d / ".gitignore"
     have = gi.read_text().split() if gi.exists() else []
     want = have + [x for x in ("out/", "cache/") if x not in have]

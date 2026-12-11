@@ -5,7 +5,7 @@ from fixtures import apps
 
 
 def routes(det, framework):
-    return {e.route: e.file for e in det.entry_points if e.framework == framework}
+    return {e.route: e.file for e in det.route_entries if e.framework == framework}
 
 
 @pytest.mark.parametrize("files, framework, expected", [
@@ -16,29 +16,29 @@ def routes(det, framework):
 ])
 def test_file_based_routers(tmp_path, files, framework, expected):
     root = apps.write_repo(tmp_path, files)
-    det = adapters.find_entry_points(root)
+    det = adapters.find_route_entries(root)
     assert [f for f, _ in det.frameworks] == [framework]
     assert routes(det, framework) == expected
 
 
 def test_react_router_jsx_and_objects_follow_barrels(tmp_path):
     root = apps.write_repo(tmp_path, apps.REACT_ROUTER)
-    det = adapters.find_entry_points(root)
+    det = adapters.find_route_entries(root)
     assert [f for f, _ in det.frameworks] == ["react-router"]
-    got = {(e.route, e.file) for e in det.entry_points}
+    got = {(e.route, e.file) for e in det.route_entries}
     assert set(apps.REACT_ROUTER_EXPECTED.items()) <= got
     assert apps.REACT_ROUTER_INDEX in got
-    assert all(e.line > 1 for e in det.entry_points)          # points at the <Route>/{path} line
+    assert all(e.line > 1 for e in det.route_entries)          # points at the <Route>/{path} line
 
 
 def test_react_navigation_screens_and_unresolved(tmp_path):
     root = apps.write_repo(tmp_path, apps.REACT_NAVIGATION)
-    det = adapters.find_entry_points(root)
+    det = adapters.find_route_entries(root)
     assert [f for f, _ in det.frameworks] == ["react-navigation"]
-    resolved = {e.route: e.file for e in det.entry_points if e.file}
+    resolved = {e.route: e.file for e in det.route_entries if e.file}
     assert resolved == apps.REACT_NAVIGATION_EXPECTED
     assert [e.route for e in det.unresolved] == [apps.REACT_NAVIGATION_UNRESOLVED]
-    home = next(e for e in det.entry_points if e.route == "Home")
+    home = next(e for e in det.route_entries if e.route == "Home")
     assert (home.declared_in, home.line) == ("src/Navigation.tsx", 10)
 
 
@@ -49,25 +49,25 @@ def test_unknown_framework_falls_back_to_manual_globs(tmp_path):
         "src/views/Help.tsx": "export function Help() { return null }",
         "src/lib/util.ts": "export const x = 1",
     })
-    assert [f for f, _ in adapters.find_entry_points(root).frameworks] == ["manual"]
-    assert adapters.find_entry_points(root).entry_points == []
-    det = adapters.find_entry_points(root, extra=["src/views/*.tsx"])
-    assert sorted(e.file for e in det.entry_points) == ["src/views/Help.tsx", "src/views/Home.tsx"]
+    assert [f for f, _ in adapters.find_route_entries(root).frameworks] == ["manual"]
+    assert adapters.find_route_entries(root).route_entries == []
+    det = adapters.find_route_entries(root, extra=["src/views/*.tsx"])
+    assert sorted(e.file for e in det.route_entries) == ["src/views/Help.tsx", "src/views/Home.tsx"]
 
 
 def test_framework_override(tmp_path):
     root = apps.write_repo(tmp_path, apps.NEXT_APP)
-    det = adapters.find_entry_points(root, framework="nextjs-pages")
-    assert [f for f, _ in det.frameworks] == ["nextjs-pages"] and det.entry_points == []
+    det = adapters.find_route_entries(root, framework="nextjs-pages")
+    assert [f for f, _ in det.frameworks] == ["nextjs-pages"] and det.route_entries == []
     with pytest.raises(ValueError):
-        adapters.find_entry_points(root, framework="angular")
+        adapters.find_route_entries(root, framework="angular")
 
 
 def test_grafana_routes_screens_and_skips(tmp_path):
     root = apps.write_repo(tmp_path, apps.GRAFANA_ROUTES)
-    det = adapters.find_entry_points(root)
+    det = adapters.find_route_entries(root)
     assert [f for f, _ in det.frameworks] == ["grafana-routes"]
-    eps = [e for e in det.entry_points if e.framework == "grafana-routes"]
+    eps = [e for e in det.route_entries if e.framework == "grafana-routes"]
     assert {e.route: e.file for e in eps if e.file} == apps.GRAFANA_ROUTES_EXPECTED
     skipped = {e.route: e.note for e in eps if e.file is None}
     assert set(skipped) == set(apps.GRAFANA_ROUTES_SKIPPED)
@@ -81,16 +81,16 @@ def test_grafana_routes_screens_and_skips(tmp_path):
 
 def test_grafana_routes_every_path_line_is_accounted_for(tmp_path):
     root = apps.write_repo(tmp_path, apps.GRAFANA_ROUTES)
-    det = adapters.find_entry_points(root)
+    det = adapters.find_route_entries(root)
     src = (root / "public/app/routes/routes.tsx").read_text()
     n_paths = src.count("path:")
-    in_file = [e for e in det.entry_points if e.declared_in == "public/app/routes/routes.tsx" and not e.route.startswith("<")]
+    in_file = [e for e in det.route_entries if e.declared_in == "public/app/routes/routes.tsx" and not e.route.startswith("<")]
     assert len(in_file) == n_paths
 
 
 def test_grafana_routes_follow_same_file_functions_and_returned_arrays(tmp_path):
     root = apps.write_repo(tmp_path, apps.GRAFANA_ROUTES_MORE)
-    got = {e.route: e.file for e in adapters.find_entry_points(root).entry_points if e.file}
+    got = {e.route: e.file for e in adapters.find_route_entries(root).route_entries if e.file}
     assert got["/profile"] == "public/app/features/profile/Edit.tsx"
     assert got["/support"] == "public/app/features/support/Bundle.tsx"
 
@@ -106,7 +106,7 @@ def test_grafana_route_paths_read_from_an_imported_constant_object(tmp_path):
             "    ...getProfileRoutes(),\n",
             "    ...getProfileRoutes(),\n    { path: DATASOURCES_ROUTES.List, component: SafeDynamicImport(() => import('app/features/datasources/List')) },\n"))
     root = apps.write_repo(tmp_path, files)
-    got = {e.route: e.file for e in adapters.find_entry_points(root).entry_points if e.file}
+    got = {e.route: e.file for e in adapters.find_route_entries(root).route_entries if e.file}
     assert got["/datasources"] == "public/app/features/datasources/List.tsx"
 
 
@@ -122,7 +122,7 @@ def test_grafana_route_template_paths_fill_in_imported_string_constants(tmp_path
         "import { getRoutes as getDataConnectionsRoutes } from 'app/features/connections/routes'\n"
         + files["public/app/routes/routes.tsx"].replace("    ...getProfileRoutes(),\n", "    ...getProfileRoutes(),\n    ...getDataConnectionsRoutes(),\n"))
     root = apps.write_repo(tmp_path, files)
-    got = {e.route: e.file for e in adapters.find_entry_points(root).entry_points if e.file}
+    got = {e.route: e.file for e in adapters.find_route_entries(root).route_entries if e.file}
     assert got["/connections/*"] == "public/app/features/connections/Connections.tsx"
 
 
@@ -134,8 +134,8 @@ def _grafana_with(tmp_path, urls_ts, path_expr, imports="import { renderUrl, BAS
         "    ...getProfileRoutes(),\n", "    ...getProfileRoutes(),\n    { path: " + path_expr +
         ", component: SafeDynamicImport(() => import('app/features/nb/Page')) },\n")
     root = apps.write_repo(tmp_path, files)
-    det = adapters.find_entry_points(root)
-    return {e.route: e.file for e in det.entry_points if e.file}, det
+    det = adapters.find_route_entries(root)
+    return {e.route: e.file for e in det.route_entries if e.file}, det
 
 
 def test_grafana_route_path_built_by_a_function_call_is_filled_in(tmp_path):

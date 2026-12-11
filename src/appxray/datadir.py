@@ -1,4 +1,4 @@
-"""Where appxray keeps its files inside a repo: `<repo>/.appxray/` (config.toml is yours to commit; out/ is git-ignored)."""
+"""Where appxray keeps its files inside a repo: `<repo>/.appxray/` (config.yaml is yours to commit; out/ is git-ignored)."""
 from pathlib import Path
 
 

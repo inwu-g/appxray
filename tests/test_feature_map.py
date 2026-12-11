@@ -1,7 +1,7 @@
 """Screens, the shell, markers, and features as URL sections."""
 import subprocess
 
-from appxray.adapters import EntryPoint
+from appxray.adapters import RouteEntry
 from appxray.features import build_feature_map
 from appxray.graph import build_graph
 from appxray.scan_js import scan_repo
@@ -21,7 +21,7 @@ def make(tmp_path, files):
 
 
 def nav(route, file, line=1):
-    return EntryPoint("react-navigation", route, file, "src/Nav.tsx", line)
+    return RouteEntry("react-navigation", route, file, "src/Nav.tsx", line)
 
 
 def run(tmp_path, files, eps, **kw):
@@ -59,7 +59,7 @@ def test_one_case_per_marker(tmp_path):
     assert m["src/One.ts"] == "feature" and m["src/Two.ts"] == "few" and m["src/Three.ts"] == "few"
     assert m["src/Four.ts"] == "app-wide"
     assert m["src/Shell.tsx"] == "shell" and m["src/App.tsx"] == "shell"
-    assert all(m[p] == "ignored screens only" for p in ("src/Dbg.ts", "src/DbgOnly.ts", "src/Debug.tsx"))
+    assert all(m[p] == "ignored pages only" for p in ("src/Dbg.ts", "src/DbgOnly.ts", "src/Debug.tsx"))
     assert m["src/Orphan.ts"] == "not found"
 
 
@@ -80,10 +80,10 @@ def test_a_file_used_by_the_shell_and_an_ignored_screen_is_shell(tmp_path):
 
 def test_duplicate_registration_is_one_screen_with_all_routes(tmp_path):
     files = {"src/A.tsx": "export const A = () => <p/>"}
-    eps = [nav("Zeta", "src/A.tsx", 1), nav("Alpha", "src/A.tsx", 2), EntryPoint("manual", "src/A.tsx", "src/A.tsx", "src/A.tsx", 1)]
+    eps = [nav("Zeta", "src/A.tsx", 1), nav("Alpha", "src/A.tsx", 2), RouteEntry("manual", "src/A.tsx", "src/A.tsx", "src/A.tsx", 1)]
     fm = run(tmp_path, files, eps)
     assert len(eps) == 3                                                                     # precondition
-    (s,) = fm.screens
+    (s,) = fm.pages
     assert s.file == "src/A.tsx" and s.routes == ["Alpha", "Zeta", "src/A.tsx"] and s.route == "Alpha"
     assert len(fm.features) == 1
 
@@ -91,7 +91,7 @@ def test_duplicate_registration_is_one_screen_with_all_routes(tmp_path):
 def test_a_platform_variant_screen_is_one_screen(tmp_path):
     files = {"src/A.tsx": "export const A = () => <p/>", "src/A.web.tsx": "export const A = () => <b/>"}
     eps = [nav("A", "src/A.tsx"), nav("A2", "src/A.web.tsx")]
-    (s,) = run(tmp_path, files, eps).screens
+    (s,) = run(tmp_path, files, eps).pages
     assert s.file == "src/A.tsx" and s.routes == ["A", "A2"]
 
 
@@ -108,7 +108,7 @@ def test_shell_roots_are_detected_with_extensions_and_variants_and_config_overri
     assert fm.marker["src/y.ts"] == "shell" and fm.marker["src/x.ts"] == "not found"        # the override replaces detection
 
 
-def test_next_root_layout_is_shell_and_a_nested_layout_belongs_to_the_screens_below_it(tmp_path):
+def test_next_root_layout_is_shell_and_a_nested_layout_belongs_to_the_pages_below_it(tmp_path):
     files = {"app/layout.tsx": "import {Nav} from '../Nav'\nexport default ({children}) => <Nav>{children}</Nav>",
              "app/loading.tsx": "export default () => <p>…</p>",
              "app/page.tsx": "export default () => <p>home</p>",
@@ -118,44 +118,44 @@ def test_next_root_layout_is_shell_and_a_nested_layout_belongs_to_the_screens_be
              "app/other/page.tsx": "export default () => <p>other</p>",
              "Nav.tsx": "export const Nav = ({children}) => <nav>{children}</nav>",
              "Tabs.tsx": "export const Tabs = ({children}) => <div>{children}</div>"}
-    eps = [EntryPoint("nextjs-app", r, f"app{r if r != '/' else ''}/page.tsx", f"app{r if r != '/' else ''}/page.tsx", 1)
+    eps = [RouteEntry("nextjs-app", r, f"app{r if r != '/' else ''}/page.tsx", f"app{r if r != '/' else ''}/page.tsx", 1)
            for r in ("/", "/settings", "/settings/profile", "/other")]
     fm = run(tmp_path, files, eps)
     assert fm.shell_roots == ["app/layout.tsx", "app/loading.tsx"]
     assert fm.marker["Nav.tsx"] == "shell" and fm.marker["app/layout.tsx"] == "shell"
-    by = {s.route: s for s in fm.screens}
+    by = {s.route: s for s in fm.pages}
     assert "app/settings/layout.tsx" in by["/settings"].starts and "app/settings/layout.tsx" in by["/settings/profile"].starts
     assert "app/settings/layout.tsx" not in by["/other"].starts and "app/settings/layout.tsx" not in by["/"].starts
-    owner = {s.route: f.id for f in fm.features for s in f.screens}
+    owner = {s.route: f.id for f in fm.features for s in f.pages}
     users = set(fm.used_by["Tabs.tsx"])
     assert {owner["/settings"], owner["/settings/profile"]} <= users and not ({owner["/other"], owner["/"]} & users)
 
 
 def test_ignore_matches_a_route_or_a_url_glob_and_drops_the_screen(tmp_path):
     files = {f"src/{n}.tsx": f"export const {n} = () => <p/>" for n in ("A", "Sys", "Pref")}
-    eps = [EntryPoint("expo-router", "/a", "src/A.tsx", "src/A.tsx", 1), EntryPoint("expo-router", "/sys/log", "src/Sys.tsx", "src/Sys.tsx", 1),
+    eps = [RouteEntry("expo-router", "/a", "src/A.tsx", "src/A.tsx", 1), RouteEntry("expo-router", "/sys/log", "src/Sys.tsx", "src/Sys.tsx", 1),
            nav("SharedPreferencesTester", "src/Pref.tsx")]
     fm = run(tmp_path, files, eps, ignore=["/sys/*", "SharedPreferencesTester"])
-    assert [s.route for s in fm.screens] == ["/a"] and sorted(s.route for s in fm.ignored) == ["/sys/log", "SharedPreferencesTester"]
+    assert [s.route for s in fm.pages] == ["/a"] and sorted(s.route for s in fm.ignored) == ["/sys/log", "SharedPreferencesTester"]
     assert len(fm.features) == 1
 
 
 def test_a_screen_with_one_ignored_route_and_one_normal_route_stays(tmp_path):
     files = {"src/A.tsx": "export const A = () => <p/>"}
     fm = run(tmp_path, files, [nav("Debug", "src/A.tsx"), nav("Real", "src/A.tsx", 2)], ignore=["Debug"])
-    assert len(fm.screens) == 1 and fm.ignored == []
+    assert len(fm.pages) == 1 and fm.ignored == []
 
 
-def test_navigators_in_the_router_file_are_not_screens(tmp_path):
+def test_navigators_in_the_router_file_are_not_pages(tmp_path):
     files = {"src/Nav.tsx": "import {S} from './S'\nexport const Nav = () => <S/>", "src/S.tsx": "export const S = () => <p/>"}
     eps = [nav("S", "src/S.tsx"), nav("Tabs", "src/Nav.tsx", 2), nav("Ghost", None, 3)]
     fm = run(tmp_path, files, eps)
-    assert [s.route for s in fm.screens] == ["S"]
+    assert [s.route for s in fm.pages] == ["S"]
 
 
 # ---------------------------------------------------------------- features are URL sections
 def expo(route, file):
-    return EntryPoint("expo-router", route, file, file, 1)
+    return RouteEntry("expo-router", route, file, file, 1)
 
 
 def url_app(routes):
@@ -168,7 +168,7 @@ def test_sections_of_a_url_are_one_feature_and_slash_is_home(tmp_path):
     fm = run(tmp_path, files, eps)
     by = {f.id: f for f in fm.features}
     assert sorted(by) == ["/", "/profile", "/settings"]                                      # ids come from the URL segment
-    assert sorted(s.route for s in by["/settings"].screens) == ["/settings/a", "/settings/b"] and by["/settings"].name == "settings"
+    assert sorted(s.route for s in by["/settings"].pages) == ["/settings/a", "/settings/b"] and by["/settings"].name == "settings"
     assert by["/"].name == "Home" and by["/profile"].name == "profile"
     assert fm.grouping == "url"
 
@@ -177,7 +177,7 @@ def test_a_screen_without_a_url_is_its_own_feature_named_by_route_else_file_stem
     files, eps = url_app(["/settings/a", "/settings/b"])
     files["src/Plain.tsx"] = "export const Plain = () => <p/>"
     files["src/Login/index.tsx"] = "export const Login = () => <p/>"
-    eps += [nav("PlainRoute", "src/Plain.tsx"), EntryPoint("manual", "src/Login/index.tsx", "src/Login/index.tsx", "src/Login/index.tsx", 1)]
+    eps += [nav("PlainRoute", "src/Plain.tsx"), RouteEntry("manual", "src/Login/index.tsx", "src/Login/index.tsx", "src/Login/index.tsx", 1)]
     fm = run(tmp_path, files, eps)
     by = {f.id: f for f in fm.features}
     assert set(by) == {"/settings", "src/Plain.tsx", "src/Login/index.tsx"}
@@ -195,18 +195,18 @@ def test_an_app_with_no_urls_keeps_the_similarity_grouping_and_says_so(tmp_path)
         files[f"src/F{i}.tsx"] = "export const F = () => null"
     eps = [nav("A", "src/A.tsx"), nav("B", "src/B.tsx"), nav("C", "src/C.tsx")] + [nav(f"F{i}", f"src/F{i}.tsx") for i in range(6)]
     fm = run(tmp_path, files, eps)
-    assert all(s.url is None for s in fm.screens)                                            # precondition: no URLs anywhere
+    assert all(s.url is None for s in fm.pages)                                            # precondition: no URLs anywhere
     assert fm.grouping == "similarity"
-    ab = next(f for f in fm.features if len(f.screens) == 2)
-    assert sorted(s.route for s in ab.screens) == ["A", "B"]                                 # A and B reach the same files: merged
+    ab = next(f for f in fm.features if len(f.pages) == 2)
+    assert sorted(s.route for s in ab.pages) == ["A", "B"]                                 # A and B reach the same files: merged
 
 
-def test_group_override_moves_screens_and_the_longest_glob_wins(tmp_path):
+def test_group_override_moves_pages_and_the_longest_glob_wins(tmp_path):
     files, eps = url_app(["/settings/a", "/settings/b", "/other"])
     fm = run(tmp_path, files, eps, group={"/settings/*": "Preferences", "/settings/b": "Special"})
     by = {f.id: f for f in fm.features}
     assert set(by) == {"group:Preferences", "group:Special", "/other"}
-    assert [s.route for s in by["group:Preferences"].screens] == ["/settings/a"] and by["group:Special"].name == "Special"
+    assert [s.route for s in by["group:Preferences"].pages] == ["/settings/a"] and by["group:Special"].name == "Special"
     fm = run(tmp_path / "x", files, eps, group={"Home*": "H"})                                # a glob that matches nothing changes nothing
     assert {f.id for f in fm.features} == {"/settings", "/other"}
 
@@ -215,7 +215,7 @@ def test_renames_and_input_order_change_no_id_or_list(tmp_path):
     files, eps = url_app(["/settings/a", "/settings/b", "/", "/x/y"])
     base = run(tmp_path / "a", files, eps)
     ren = run(tmp_path / "b", files, list(reversed(eps)), rename={"settings": "Prefs", "/x": "Ex"})
-    snap = lambda fm: ({f.id: sorted(s.file for s in f.screens) for f in fm.features}, {k: v for k, v in fm.used_by.items()})
+    snap = lambda fm: ({f.id: sorted(s.file for s in f.pages) for f in fm.features}, {k: v for k, v in fm.used_by.items()})
     assert snap(base) == snap(ren)
     assert {f.id: f.name for f in ren.features}["/settings"] == "Prefs" and {f.id: f.name for f in ren.features}["/x"] == "Ex"
 
@@ -291,12 +291,12 @@ def test_react_navigation_screens_get_their_url_through_the_map(tmp_path):
     files = {"src/s0.tsx": "export const S0 = () => <p/>", "src/s1.tsx": "export const S1 = () => <p/>", "src/s2.tsx": "export const S2 = () => <p/>"}
     eps = [nav("Settings", "src/s0.tsx"), nav("SettingsAccount", "src/s1.tsx"), nav("Plain", "src/s2.tsx")]
     fm = run(tmp_path, files, eps, urls={"Settings": "/settings", "SettingsAccount": "/settings/account"})
-    assert {f.id: sorted(s.route for s in f.screens) for f in fm.features} == {"/settings": ["Settings", "SettingsAccount"], "src/s2.tsx": ["Plain"]}
+    assert {f.id: sorted(s.route for s in f.pages) for f in fm.features} == {"/settings": ["Settings", "SettingsAccount"], "src/s2.tsx": ["Plain"]}
 
 
 def test_grafana_routes_have_urls_for_feature_grouping():
     from appxray import adapters, features
-    e = adapters.EntryPoint("grafana-routes", "/d/:uid/:slug?", "a.tsx", "routes.tsx", 1)
+    e = adapters.RouteEntry("grafana-routes", "/d/:uid/:slug?", "a.tsx", "routes.tsx", 1)
     assert features._url_of(e, {}) == "/d/:uid/:slug?"
     assert features._url_segment(features._url_of(e, {})) == "d"
-    assert features._url_of(adapters.EntryPoint("grafana-routes", "DS.List", "a.tsx", "routes.tsx", 1), {}) is None
+    assert features._url_of(adapters.RouteEntry("grafana-routes", "DS.List", "a.tsx", "routes.tsx", 1), {}) is None

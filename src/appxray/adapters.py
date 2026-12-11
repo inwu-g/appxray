@@ -12,7 +12,7 @@ aliases and barrel files. A route whose component cannot be resolved (it comes f
 is computed) is kept with file=None, so `appxray init` can report it rather than silently drop it.
 
 Detection reads package.json at the repo root. Unknown setups fall back to `manual`: globs from
-`[entry_points] extra` in .appxray/config.toml."""
+`pages: extra:` in .appxray/config.yaml."""
 from __future__ import annotations
 
 import fnmatch
@@ -32,7 +32,7 @@ _PLATFORM = re.compile(r"\.(web|native|ios|android)$")
 
 
 @dataclass(frozen=True)
-class EntryPoint:
+class RouteEntry:
     framework: str
     route: str              # URL path ("/profile/[id]") or, for react-navigation, the screen name
     file: str | None        # repo-relative file of the page/screen component; None = unresolved
@@ -44,11 +44,11 @@ class EntryPoint:
 @dataclass
 class Detection:
     frameworks: list[tuple[str, str]]                    # (adapter, evidence)
-    entry_points: list[EntryPoint] = field(default_factory=list)
+    route_entries: list[RouteEntry] = field(default_factory=list)
 
     @property
-    def unresolved(self) -> list[EntryPoint]:
-        return [e for e in self.entry_points if e.file is None]
+    def unresolved(self) -> list[RouteEntry]:
+        return [e for e in self.route_entries if e.file is None]
 
 
 # ---------------------------------------------------------------- detection
@@ -123,7 +123,7 @@ def _nextjs_app(root, files):
         if any(d.startswith("_") or d.startswith("(.") for d in dirs):   # private folders, intercepted routes
             continue
         segs = [d for d in dirs if not (d.startswith("(") and d.endswith(")")) and not d.startswith("@")]
-        yield EntryPoint("nextjs-app", _route(segs), f, f, 1)
+        yield RouteEntry("nextjs-app", _route(segs), f, f, 1)
 
 
 def _nextjs_pages(root, files):
@@ -134,7 +134,7 @@ def _nextjs_pages(root, files):
             continue
         if parts[-1] == "index":
             parts = parts[:-1]
-        yield EntryPoint("nextjs-pages", _route(parts), f, f, 1)
+        yield RouteEntry("nextjs-pages", _route(parts), f, f, 1)
 
 
 def _expo_router(root, files):
@@ -149,7 +149,7 @@ def _expo_router(root, files):
         route = _route(segs)
         if route not in seen:                      # settings.tsx and settings.web.tsx are one route
             seen.add(route)
-            yield EntryPoint("expo-router", route, f, f, 1)
+            yield RouteEntry("expo-router", route, f, f, 1)
 
 
 def _remix(root, files):
@@ -167,7 +167,7 @@ def _remix(root, files):
                 continue
             s = s.rstrip("_")
             segs.append("*" if s == "$" else ":" + s[1:] if s.startswith("$") else s)
-        yield EntryPoint("remix", _route(segs), f, f, 1)
+        yield RouteEntry("remix", _route(segs), f, f, 1)
 
 
 # ---------------------------------------------------------------- code-based routers
@@ -287,7 +287,7 @@ def _react_navigation(code: _Code):
                 continue                           # a <Layout.Screen name=…/>, not a navigation screen
             comp = _component_name(a.get("component") or a.get("getComponent"))
             file = code.component_file(f, comp) if comp else None
-            yield EntryPoint("react-navigation", name, file, f.path, n.start_point[0] + 1)
+            yield RouteEntry("react-navigation", name, file, f.path, n.start_point[0] + 1)
 
 
 def _react_router(code: _Code):
@@ -313,7 +313,7 @@ def _rr_jsx(code, f, node, parent):
                 path = _join(parent, _string(a.get("path")))
                 comp = _component_name(a.get("element") or a.get("Component") or a.get("component"))
                 if comp:
-                    yield EntryPoint("react-router", path, code.component_file(f, comp), f.path, op.start_point[0] + 1)
+                    yield RouteEntry("react-router", path, code.component_file(f, comp), f.path, op.start_point[0] + 1)
                 if c.type == "jsx_element":
                     yield from _rr_jsx(code, f, c, path)
                 continue
@@ -332,7 +332,7 @@ def _rr_objects(code, f, arr, parent):
         path = _join(parent, _string(props.get("path")))
         comp = _component_name(props.get("element") or props.get("Component"))
         if comp:
-            yield EntryPoint("react-router", path, code.component_file(f, comp), f.path, obj.start_point[0] + 1)
+            yield RouteEntry("react-router", path, code.component_file(f, comp), f.path, obj.start_point[0] + 1)
         kids = props.get("children")
         if kids is not None and kids.type == "array":
             yield from _rr_objects(code, f, kids, path)
@@ -476,10 +476,10 @@ def _grafana_scan(code, f, scope, depth, seen):
                 pv = props["path"]
                 if pv.type == "call_expression" and _const_value(code, f, pv) is None:      # never use the call's text as a route
                     fn = pv.child_by_field_name("function")
-                    yield EntryPoint("grafana-routes", f"<{_text(fn) if fn is not None else 'call'}(...)>", None, f.path,
+                    yield RouteEntry("grafana-routes", f"<{_text(fn) if fn is not None else 'call'}(...)>", None, f.path,
                                      pv.start_point[0] + 1, "route path is a call that is not constant (not read)")
                     continue
-                yield EntryPoint("grafana-routes", path, file, f.path, props["path"].start_point[0] + 1, note)
+                yield RouteEntry("grafana-routes", path, file, f.path, props["path"].start_point[0] + 1, note)
                 continue
         elif n.type == "spread_element":
             arg = next((c for c in n.children if c.is_named), None)
@@ -487,7 +487,7 @@ def _grafana_scan(code, f, scope, depth, seen):
                 yield from _grafana_spread(code, f, arg, depth, seen)
                 continue
             if arg is not None and arg.type == "identifier":
-                yield EntryPoint("grafana-routes", f"<{_text(arg)}>", None, f.path, n.start_point[0] + 1,
+                yield RouteEntry("grafana-routes", f"<{_text(arg)}>", None, f.path, n.start_point[0] + 1,
                                  "routes added at runtime (not read)")
                 continue
         stack.extend(reversed(n.children))
@@ -509,7 +509,7 @@ def _grafana_spread(code, f, call, depth, seen):
         target = (f.path, name)                                          # a function in the same file
     if target is None or depth >= 3 or target in seen:
         why = "plugin routes, added at runtime" if name and "Plugin" in name else "routes from a package or too deep (not read)"
-        yield EntryPoint("grafana-routes", "<plugin routes>" if "plugin" in why else f"<{name or 'spread'}>", None, f.path, line, why)
+        yield RouteEntry("grafana-routes", "<plugin routes>" if "plugin" in why else f"<{name or 'spread'}>", None, f.path, line, why)
         return
     tf = code.by.get(target[0])
     src = (code.root / target[0]).read_bytes()
@@ -517,7 +517,7 @@ def _grafana_spread(code, f, call, depth, seen):
     fdecl = next((n for n in _walk(tree) if n.type in ("function_declaration", "variable_declarator")
                   and n.child_by_field_name("name") is not None and _text(n.child_by_field_name("name")) == target[1]), None)
     if fdecl is None or tf is None:
-        yield EntryPoint("grafana-routes", f"<{name}>", None, f.path, line, "routes function not found (not read)")
+        yield RouteEntry("grafana-routes", f"<{name}>", None, f.path, line, "routes function not found (not read)")
         return
     yield from _grafana_scan(code, tf, fdecl, depth + 1, seen | {target})
     returned = {_text(r.named_children[0]) for r in _walk(fdecl)       # `return profileRoutes` -> a module-level array
@@ -577,7 +577,7 @@ _FILE_BASED = {"nextjs-app": _nextjs_app, "nextjs-pages": _nextjs_pages, "expo-r
 _CODE_BASED = {"react-router": _react_router, "react-navigation": _react_navigation, "grafana-routes": _grafana_routes}
 
 
-def find_entry_points(root: Path, framework: str | None = None, extra: list[str] | None = None) -> Detection:
+def find_route_entries(root: Path, framework: str | None = None, extra: list[str] | None = None) -> Detection:
     """Detect the framework (or use `framework` from config) and list its entry points.
     `extra` globs (repo-relative) add entry points the detector cannot see."""
     root = Path(root).resolve()
@@ -588,12 +588,12 @@ def find_entry_points(root: Path, framework: str | None = None, extra: list[str]
     det, code = Detection(frameworks), None
     for name, _ in frameworks:
         if name in _FILE_BASED:
-            det.entry_points += _FILE_BASED[name](root, files)
+            det.route_entries += _FILE_BASED[name](root, files)
         elif name in _CODE_BASED:
             code = code or _Code(root)
-            det.entry_points += _CODE_BASED[name](code)
+            det.route_entries += _CODE_BASED[name](code)
     for pat in extra or []:
-        det.entry_points += [EntryPoint("manual", f, f, f, 1) for f in files if fnmatch.fnmatch(f, pat)]
+        det.route_entries += [RouteEntry("manual", f, f, f, 1) for f in files if fnmatch.fnmatch(f, pat)]
     return det
 
 
@@ -617,9 +617,9 @@ def app_roots(paths) -> list[str]:
     return out
 
 
-def next_app_base(entry_points) -> str | None:
+def next_app_base(route_entries) -> str | None:
     """The app-router directory ("app" or "src/app") of the Next entry points, if there are any."""
-    files = [e.file for e in entry_points if e.framework == "nextjs-app" and e.file]
+    files = [e.file for e in route_entries if e.framework == "nextjs-app" and e.file]
     for base in ("app", "src/app"):
         if files and all(f.startswith(base + "/") for f in files):
             return base
@@ -655,12 +655,12 @@ def _url_value(v) -> str | None:
     return None
 
 
-def screen_urls(root: Path, entry_points) -> dict[str, str]:
+def screen_urls(root: Path, route_entries) -> dict[str, str]:
     """React Navigation screen name -> URL, from the object literal that maps the most screen names (at least half of
     them) to a string or an array of strings starting with "/" (the first string is the URL). Another literal with the
     same count and a different mapping is an `AmbiguousUrlMap`. No such literal -> {}."""
     root = Path(root)
-    names = {e.route for e in entry_points if e.framework == "react-navigation"}
+    names = {e.route for e in route_entries if e.framework == "react-navigation"}
     if not names:
         return {}
     found: list[dict] = []

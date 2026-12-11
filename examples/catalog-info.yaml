@@ -16,13 +16,14 @@ metadata:
   title: Checkout
   description: Cart, payment and order confirmation
 spec:
-  routes: ["/cart", "/cart/*", "/checkout/*"]     # globs over route names and URLs
+  routes: ["/cart", "/cart/*", "/checkout/*"]     # the pages, by URL (globs over route names and URLs)
 ---
 apiVersion: appxray/v1alpha1
 kind: Feature
 metadata:
   name: onboarding
   title: Onboarding
+  description: First-run welcome and account setup
 spec:
   routes: ["/welcome*"]
-  entryPoints: [src/screens/Onboarding/index.tsx]  # screens the router does not list
+  pages: [src/screens/Onboarding/index.tsx]        # pages the router does not list (modals, sheets)
