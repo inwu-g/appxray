@@ -111,15 +111,14 @@ Routes are globs over a page's route names and URLs: `/settings/*` matches `/set
 pattern that starts with `*` (`"*Tester"`). When two patterns match one page, the longest wins; that is reported as an
 error (rule 4) because it is easy to do by accident.
 
-On the Bluesky example with no ontology, `appxray check` finds:
+On the Bluesky example with no ontology, `appxray check` finds (search results reuse profile cards, so whoever names
+Bluesky's features decides whether these are one feature or two):
 
 ```
-warnings (1)
-  [rule 1] NotFound: has no file of its own; everything it uses is shared with other features. Is it a separate feature?
 suggestions (1)
   [rule 7] profile and search: share 50 files, 98% of the smaller one's own and shared files; consider merging them
 unclaimed (1)
-  [rule 6] no feature is named yet: all 19 features are the fallback (`appxray catalog` writes a draft to start from)
+  [rule 6] no feature is named yet: all 18 features are the fallback (`appxray catalog` writes a draft to start from)
 ```
 
 ## Config
@@ -150,8 +149,8 @@ names the file and the setting, never silently ignored.
 
 ## Ignored pages
 
-Debug and test pages are left out by default: `/debug`, `/debug/*`, `/dev`, `/dev/*`, `/sys/*` and `*Tester` (globs
-over route names and URLs). Nothing is hidden silently: the map has an **Ignored pages** node that lists each one with
+Debug, test and "page not found" pages are left out by default: `/debug`, `/debug/*`, `/dev`, `/dev/*`, `/sys/*`,
+`*Tester`, `*NotFound`, `/404` and `/not-found` (globs over route names and URLs). Nothing is hidden silently: the map has an **Ignored pages** node that lists each one with
 the pattern that matched it, and `appxray map` prints them. To bring one back, list its route under `pages: keep:`, or
 name it in your feature ontology or a group.
 
@@ -167,8 +166,9 @@ name it in your feature ontology or a group.
   between them.
 - **Shared core**: files used by 4 or more features. They are counted, not drawn, because they connect everything.
 - **App shell**: code that wraps every page (providers, layout) that no page imports.
-- **Cluster check** (the orange dashed rings): files whose imports cluster with a different feature than the one they
-  belong to. They are flagged for review, never moved.
+- **Cluster check** (press the button to show it): files whose imports cluster with a different feature than the one
+  they belong to get an orange dashed ring, and each feature shows how many it has. They are flagged for review, never
+  moved; the map stays clean until you ask.
 
 Every file gets one marker: used by 1 feature, 2–3, 4 or more (shared core), shell, ignored pages only, or reached by
 nothing.
@@ -202,9 +202,9 @@ No configuration, no feature ontology (December 2026).
 
 | App | Router | Result | What is wrong or missing |
 |---|---|---|---|
-| [Bluesky social-app](https://github.com/bluesky-social/social-app) `17393322e` | React Navigation | 19 features, 95 pages (4 of them ignored) | `NotFound` shows as a feature (`appxray check` warns about it) |
-| [Next.js commerce](https://github.com/vercel/commerce) `f7521d5` | Next.js app | 4 features, 5 pages | nothing noticed |
-| [cal.com](https://github.com/calcom/cal.com) `apps/web`, `ae027bb` | Next.js app + pages | 25 features, 81 pages | shared `packages/` not followed; 468 of 915 files reached by nothing (API routes among them); `e2e` and `icons` pages show as features |
+| [Bluesky social-app](https://github.com/bluesky-social/social-app) `17393322e` | React Navigation | 18 features, 95 pages (5 of them ignored) | `check`: profile and search share 50 files (98%), maybe one feature |
+| [Next.js commerce](https://github.com/vercel/commerce) `f7521d5` | Next.js app | 4 features, 5 pages | `check`: Home shares most of its files with product and search |
+| [cal.com](https://github.com/calcom/cal.com) `apps/web`, `ae027bb` | Next.js app + pages | 25 features, 81 pages | shared `packages/` not followed; 468 of 915 files reached by nothing (API routes among them); `e2e` and `icons` pages show as features (`check` warns about `e2e`) |
 | [Outline](https://github.com/outline/outline) `31ce117` | React Router | 3 features: **not usable** | routes built from helper functions (`path={draftsPath()}`) and lazy `Scenes.X.Component` are mostly not resolved |
 | [Documenso](https://github.com/documenso/documenso) `apps/remix`, `bcd8407` | React Router 7 + `remix-flat-routes` | no pages: **not supported** | `+` route folders are not read |
 

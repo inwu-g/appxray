@@ -17,7 +17,7 @@ from .datadir import data_dir
 
 # Pages that are almost never product features. A match is shown on the map, with its pattern, and can be undone with
 # `pages: keep:` (one glob) or `default_ignore: false` (all of them).
-DEFAULT_IGNORE = ["/debug", "/debug/*", "/dev", "/dev/*", "/sys/*", "*Tester"]
+DEFAULT_IGNORE = ["/debug", "/debug/*", "/dev", "/dev/*", "/sys/*", "*Tester", "*NotFound", "/404", "/not-found"]
 
 # Every key config.yaml may hold; anything else is an error, so a typo is never silently ignored.
 KNOWN = {"framework": (), "shell": (), "features": ("rename", "group"), "pages": ("extra", "ignore", "keep", "default_ignore"),

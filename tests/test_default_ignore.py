@@ -7,7 +7,7 @@ from appxray.web import export, render
 from fixtures.apps import pkg, write_repo
 from test_feature_map import expo, nav, run
 
-DEFAULTS = ["/debug", "/debug/*", "/dev", "/dev/*", "/sys/*", "*Tester"]
+DEFAULTS = ["/debug", "/debug/*", "/dev", "/dev/*", "/sys/*", "*Tester", "*NotFound", "/404", "/not-found"]
 
 
 def pages(routes):
@@ -20,11 +20,12 @@ def tags(fm):
 
 
 def test_default_patterns_drop_debug_pages_and_say_which_pattern(tmp_path):
-    files, eps = pages(["/a", "/developers", "/debug", "/dev/x", "/sys/log", "PrefsTester"])
+    files, eps = pages(["/a", "/developers", "/debug", "/dev/x", "/sys/log", "PrefsTester", "NotFound", "/404", "/found"])
     fm = run(tmp_path, files, eps, default_ignore=DEFAULTS)
-    assert sorted(s.route for s in fm.pages) == ["/a", "/developers"]
+    assert sorted(s.route for s in fm.pages) == ["/a", "/developers", "/found"]
     assert tags(fm) == {"/debug": [("/debug", "default")], "/dev/x": [("/dev/*", "default")],
-                        "/sys/log": [("/sys/*", "default")], "PrefsTester": [("*Tester", "default")]}
+                        "/sys/log": [("/sys/*", "default")], "PrefsTester": [("*Tester", "default")],
+                        "NotFound": [("*NotFound", "default")], "/404": [("/404", "default")]}
 
 
 def test_keep_and_group_undo_a_default_match(tmp_path):
