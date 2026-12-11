@@ -124,6 +124,14 @@ unclaimed (1)
   [rule 6] no feature is named yet: all 18 features are the fallback (`appxray catalog` writes a draft to start from)
 ```
 
+## Edit features in the browser
+
+Press **Edit features** on the map: rename features, add descriptions, move a page to another feature (or a new
+one), merge two features by giving them one name. The map redraws as you go and marks what differs from the generated
+map, the same way `appxray diff` does, and the ontology check updates. **Download catalog-info.yaml** writes your
+edits as a feature ontology; put it in the app root and the CLI draws the same map. Edits stay in the browser tab
+until you download (the cluster check is not re-run for edits). Try it on the [live example](https://inwu-g.github.io/appxray/).
+
 ## Feature diff
 
 ```

@@ -138,6 +138,17 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
 .lg { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; }
 .lg svg { display: block; }
 .note { font-size: 12px; color: var(--mute); }
+/* edit mode */
+.ed { border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.ed input, .ed select { font: 12px var(--mono); padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); min-width: 0; }
+.ed .ed-name { font: 600 13px var(--sans); }
+.ed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.ed li { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 6px; align-items: center; font-size: 12px; }
+.ed li span { overflow-wrap: anywhere; }
+.ed .row { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--mute); }
+.ed.empty { border-color: var(--flag); }
+.editbar { order: -2; grid-column: 1 / -1; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; background: var(--warn-bg); }
+.editbar b { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -155,6 +166,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
       <div class="bar">
         <input type="search" id="q" placeholder="Find a file…" aria-label="Find a file">
         <button class="btn" id="flags" type="button" aria-pressed="false">Cluster check</button>
+        <button class="btn" id="edit" type="button" aria-pressed="false">Edit features</button>
         <label class="tog"><input type="checkbox" id="spokes"> core links</label>
         <span class="grow"></span>
         <button class="btn" id="collapse" type="button">Close all</button>
@@ -170,8 +182,12 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
 <script id="appxray-data" type="application/json">__APPXRAY_DATA__</script>
 <script>/*__D3__*/</script>
 <script>
-(function () {
-  const D = JSON.parse(document.getElementById("appxray-data").textContent);
+const ORIG = JSON.parse(document.getElementById("appxray-data").textContent);
+let APP = null;        // the running map: { snapshot(), stop() }
+let EDIT = null;       // edit mode: [{ name, description, pages: [page file] }], or null
+
+// Draws the map for data D. ST carries what survives a redraw: node positions, zoom, open features, edit mode.
+function boot(D, ST = {}) {
   const $ = id => document.getElementById(id);
   const h = (tag, attrs = {}, ...kids) => {
     const el = document.createElement(tag);
@@ -200,7 +216,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
   const fbText = S.grouping === "similarity"
     ? `${S.router.pages} pages found, but none has a URL, so pages that reach the same files are grouped. Dashed outline.`
     : `${S.router.pages} pages found by the router (${S.router.frameworks.join(", ") || "none detected"}), grouped by the first part of their URL. Dashed outline.`;
-  $("start").append(
+  if (!ST.editing) $("start").append(                 // while editing, the edit bar says where the features come from
     tier(S.ontology.found ? "on" : "off", "1 · Feature ontology", S.ontology.found ? `${nOnt} features` : "not found",
       S.ontology.found
         ? `From ${S.ontology.files.join(", ")}.` + (S.ontology.unmatched.length ? ` Named but matched no page: ${S.ontology.unmatched.join(", ")}.` : "")
@@ -248,16 +264,17 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
   const flagsBy = {};
   for (const [p, v] of Object.entries(FLAGS)) (flagsBy[v.feature] ||= []).push(p);
   const colorOf = {};
-  [...D.features].sort((a, b) => b.used - a.used).forEach((f, i) =>
-    colorOf[f.name] = d3.hsl((i * 137.508) % 360, 0.55, 0.52).formatHex());
+  const colorNames = [...ORIG.features].sort((a, b) => b.used - a.used).map(f => f.name);
+  D.features.forEach(f => { if (!colorNames.includes(f.name)) colorNames.push(f.name); });
+  colorNames.forEach((n, i) => colorOf[n] = d3.hsl((i * 137.508) % 360, 0.55, 0.52).formatHex());
   const idOf = Object.fromEntries(D.features.map(f => [f.id, f.name]));
   const nodeR = f => 6 + 0.9 * Math.sqrt(f.used);
 
   // ---------------------------------------------------------------- state and graph build
-  const open = new Set();
+  const open = new Set((ST.open || []).filter(n => D.features.some(f => f.name === n)));
   const cache = new Map();    // node id -> node object, so positions survive rebuilds
   let nodes = [], links = [], hulls = [], adj = new Map();
-  const getNode = (id, init) => { let n = cache.get(id); if (!n) { n = { id, ...init() }; cache.set(id, n); } return n; };
+  const getNode = (id, init) => { let n = cache.get(id); if (!n) { const was = ST.positions && ST.positions[id]; n = { id, ...init(), ...(was || {}) }; cache.set(id, n); } return n; };
 
   // An open feature keeps a small hub node (its links to closed features stay on it) and shows its pages and the
   // files only it uses around the hub. A file shared by 2-3 features appears once at least two of them are open.
@@ -477,7 +494,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
     nodeSel?.classed("sel", n => n === d);
     labelVis();
     if (featureName) return panelFeature(F[featureName]);
-    if (!d) return panelOverview();
+    if (!d) return ST.editing ? panelEdit() : panelOverview();
     if (d.kind === "file") return panelFile(d.path);
     if (d.kind === "ignored") return panelIgnored();
     return panelCore(d.kind);
@@ -639,8 +656,190 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
       h("ul", { class: "list" }, m.map(x => fileBtn(x, `${D.used_by[x].length} feat`))));
   });
 
-  render(); select(null); fit(0);
-})();
+  // ---------------------------------------------------------------- edit mode (the panel; the model is outside boot)
+  const editBtn = $("edit");
+  editBtn.textContent = ST.editing ? "Done editing" : "Edit features";
+  editBtn.classList.toggle("on", !!ST.editing); editBtn.setAttribute("aria-pressed", !!ST.editing);
+  editBtn.addEventListener("click", () => ST.editing ? stopEditing() : startEditing());
+  if (ST.editing) {
+    const nChanged = D.diff ? Object.values(D.diff.features).filter(f => f.status !== "same").length : 0;
+    $("start").append(h("div", { class: "editbar" }, h("b", {}, "Editing in your browser. "),
+      nChanged ? `${nChanged} feature${nChanged === 1 ? "" : "s"} differ from the generated map (marked below). ` : "No changes yet. ",
+      "Nothing is saved until you download catalog-info.yaml; the cluster check is not re-run for edits."));
+  }
+  function panelEdit() {
+    const p = P(), names = EDIT.map(e => e.name);
+    const pageInfo = {}; ORIG.features.forEach(f => f.pages.forEach(s => pageInfo[s.file] = s));
+    const label = pf => { const s = pageInfo[pf]; return s && s.route !== s.file ? s.route : short(pf); };
+    const pick = (current, onPick, extra) => h("select", { "aria-label": "move to", on: { change: e => onPick(e.target.value) } },
+      extra ? h("option", { value: "" }, extra) : null,
+      names.map(n => { const o = h("option", { value: n }, n); if (n === current) o.setAttribute("selected", ""); return o; }),
+      h("option", { value: "\u0000new" }, "new feature…"));
+    const ask = () => { const n = (prompt("Name of the new feature") || "").trim(); return n || null; };
+    p.append(h("div", { class: "sub" }, "edit features"), h("h2", {}, `${EDIT.length} features`),
+      h("p", { class: "note" }, "Rename, describe, move pages between features, or merge. The map redraws and compares itself with the generated map. Name a feature after another to merge them."),
+      h("div", { class: "chips" },
+        h("button", { type: "button", on: { click: downloadCatalog } }, "Download catalog-info.yaml"),
+        h("button", { type: "button", on: { click: () => { const n = ask(); if (n) editAction(E => E.push({ name: n, description: "", pages: [] })); } } }, "New feature"),
+        h("button", { type: "button", on: { click: resetEdits } }, "Reset")),
+      ...EDIT.map((e, i) => h("div", { class: "ed" + (e.pages.length ? "" : " empty") },
+        h("input", { class: "ed-name", value: e.name, "aria-label": "feature name", on: { change: ev => editAction(E => { E[i].name = ev.target.value.trim() || E[i].name; }) } }),
+        h("input", { value: e.description, placeholder: "one-sentence description", "aria-label": "description", on: { change: ev => editAction(E => { E[i].description = ev.target.value; }, false) } }),
+        e.pages.length ? null : h("div", { class: "row" }, "No pages yet: move pages here, or the feature is left out (rule 3)."),
+        h("ul", {}, e.pages.map(pf => h("li", {}, h("span", { class: "mono", title: pf }, label(pf)),
+          pick(e.name, v => { const to = v === "\u0000new" ? ask() : v; if (to) editAction(E => movePage(E, pf, to)); })))),
+        h("div", { class: "row" }, "merge into", pick(null, v => { const to = v === "\u0000new" ? ask() : v; if (to && to !== e.name) editAction(E => { E[i].name = to; }); }, "—")))));
+  }
+
+  render();
+  if (ST.transform) svg.call(zoom.transform, ST.transform); else fit(0);
+  select(null);
+  return {
+    stop: () => sim.stop(),
+    snapshot: () => ({ positions: Object.fromEntries([...cache].filter(([, n]) => n.x != null).map(([id, n]) => [id, { x: n.x, y: n.y }])),
+                       transform: d3.zoomTransform(svg.node()), open: [...open] }),
+  };
+}
+
+// ---------------------------------------------------------------- redraw with new data
+function reboot(D, ST) {
+  APP.stop();
+  for (const id of ["collapse", "fit", "spokes", "flags", "q", "edit"]) {          // drop the old listeners
+    const el = document.getElementById(id), c = el.cloneNode(true);
+    if (id === "flags") { c.classList.remove("on"); c.setAttribute("aria-pressed", "false"); }
+    el.replaceWith(c);
+  }
+  document.getElementById("start").replaceChildren();
+  document.getElementById("panel").replaceChildren();
+  const s = d3.select("#web"); s.on(".zoom", null).on("click", null).attr("class", null); s.selectAll("*").remove();
+  APP = boot(D, ST);
+}
+
+// ---------------------------------------------------------------- the edit model
+const FEW = 3;
+function startEditing() {
+  EDIT = EDIT || ORIG.features.map(f => ({ name: f.name, description: f.description || "", pages: f.pages.map(s => s.file) }));
+  reboot(applyEdits(ORIG, EDIT), { ...APP.snapshot(), editing: true });
+}
+function stopEditing() { reboot(ORIG, { ...APP.snapshot(), editing: false }); }
+function resetEdits() { EDIT = null; startEditing(); }
+function movePage(E, pf, to) {
+  E.forEach(e => { e.pages = e.pages.filter(x => x !== pf); });
+  let t = E.find(e => e.name === to);
+  if (!t) { t = { name: to, description: "", pages: [] }; E.push(t); }
+  t.pages.push(pf);
+}
+function editAction(fn, redraw = true) {
+  fn(EDIT);
+  const merged = [];                                   // two features with one name are one feature
+  for (const e of EDIT) {
+    const m = merged.find(x => x.name === e.name);
+    if (m) { m.pages.push(...e.pages); m.description = m.description || e.description; } else merged.push({ ...e, pages: [...e.pages] });
+  }
+  EDIT = merged;
+  if (redraw) reboot(applyEdits(ORIG, EDIT), { ...APP.snapshot(), editing: true });
+}
+
+// The map for the edited features, computed like the CLI does: a feature uses every file its pages reach.
+function applyEdits(O, E) {
+  const files = O.reach_files, R = O.reach;
+  const pageInfo = {}; O.features.forEach(f => f.pages.forEach(s => pageInfo[s.file] = s));
+  const feats = E.filter(e => e.pages.length);
+  const used = {};
+  feats.forEach(e => e.pages.forEach(pf => (R[pf] || []).forEach(i => (used[files[i]] ||= new Set()).add(e.name))));
+  const used_by = {};
+  Object.keys(used).sort().forEach(p => used_by[p] = [...used[p]].sort());
+  const id = n => "edit:" + n;
+  const folder = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ".";
+  const features = feats.map(e => {
+    const own = {}, shared = {}; let n = 0, appwide = 0;
+    for (const [p, us] of Object.entries(used_by)) {
+      if (!us.includes(e.name)) continue;
+      n++;
+      if (us.length === 1) (own[folder(p)] ||= []).push(p);
+      else if (us.length <= FEW) (shared[us.filter(x => x !== e.name).join(" + ")] ||= []).push(p);
+      else appwide++;
+    }
+    return { id: id(e.name), name: e.name, url: null, source: "your edits", fallback: false, description: e.description,
+             used: n, appwide, pages: e.pages.map(pf => pageInfo[pf]).filter(Boolean), sections: [], own, shared };
+  }).sort((a, b) => b.pages.length - a.pages.length || (a.id < b.id ? -1 : 1));
+  const pair = {};
+  for (const [p, us] of Object.entries(used_by)) if (us.length >= 2 && us.length <= FEW)
+    for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) (pair[id(us[i]) + "\u0000" + id(us[j])] ||= []).push(p);
+  const links = Object.entries(pair).map(([k, ps]) => { const [a, b] = k.split("\u0000"); return { a, b, n: ps.length, files: ps }; });
+  const counts = { ...O.counts, feature: 0, few: 0, "app-wide": 0 };
+  const core_users = {};
+  for (const [p, us] of Object.entries(used_by)) {
+    counts[us.length === 1 ? "feature" : us.length <= FEW ? "few" : "app-wide"]++;
+    if (us.length > FEW) core_users[p] = us.length;
+  }
+  const D = { ...O, features, links, used_by, core_users, counts, check: { ...O.check, flags: {} }, diff: null };
+  D.checks = editedChecks(E, D);
+  const d = compareMaps(O, D);
+  if (Object.values(d.features).some(f => f.status !== "same"))
+    D.diff = { ...d, base: { ref: "the generated map", commit: "" }, head: { ref: "your edits", commit: "" } };
+  return D;
+}
+
+// The same diff as `appxray diff` (see diff.py), between two maps.
+function compareMaps(B, H) {
+  const ub = B.used_by, uh = H.used_by, moved = [];
+  for (const p of [...new Set([...Object.keys(ub), ...Object.keys(uh)])].sort()) {
+    const b = ub[p] || [], h = uh[p] || [];
+    if (b.join("\u0000") === h.join("\u0000") || (b.length > FEW && h.length > FEW)) continue;
+    moved.push({ file: p, before: b, after: h });
+  }
+  const pages = M => Object.fromEntries(M.features.map(f => [f.name, f.pages.map(s => s.file).sort()]));
+  const pb = pages(B), ph = pages(H), features = {};
+  for (const name of [...new Set([...Object.keys(pb), ...Object.keys(ph)])].sort()) {
+    const plus = moved.filter(m => m.after.includes(name) && !m.before.includes(name) && m.after.length <= FEW).map(m => m.file);
+    const minus = moved.filter(m => m.before.includes(name) && !m.after.includes(name) && m.before.length <= FEW).map(m => m.file);
+    const pa = (ph[name] || []).filter(x => !(pb[name] || []).includes(x)), pr = (pb[name] || []).filter(x => !(ph[name] || []).includes(x));
+    const status = !(name in pb) ? "added" : !(name in ph) ? "removed" : plus.length || minus.length || pa.length || pr.length ? "changed" : "same";
+    features[name] = { status, pages_added: pa, pages_removed: pr, files_added: plus, files_removed: minus };
+  }
+  return { features, moved, became_core: moved.filter(m => m.after.length > FEW).map(m => m.file) };
+}
+
+// The ontology rules that apply to edits (see check.py; same thresholds).
+function editedChecks(E, D) {
+  const out = [], nPages = D.features.reduce((s, f) => s + f.pages.length, 0);
+  E.filter(e => !e.pages.length).forEach(e => out.push({ level: "error", rule: 3, message: `${e.name}: matches no page` }));
+  D.features.forEach(f => { if (!Object.values(f.own).flat().length) out.push({ level: "warning", rule: 1, message: `${f.name}: has no file of its own; everything it uses is shared with other features. Is it a separate feature?` }); });
+  E.filter(e => e.pages.length && !e.description.trim()).forEach(e => out.push({ level: "warning", rule: 8, message: `${e.name}: no description` }));
+  if (nPages >= 4) D.features.forEach(f => { if (f.pages.length > 0.5 * nPages) out.push({ level: "suggestion", rule: 7, message: `${f.name}: holds ${f.pages.length} of ${nPages} pages; consider splitting it` }); });
+  const noncore = {};
+  for (const [p, us] of Object.entries(D.used_by)) if (us.length <= FEW) us.forEach(n => (noncore[n] ||= new Set()).add(p));
+  const nameOf = Object.fromEntries(D.features.map(f => [f.id, f.name]));
+  D.links.forEach(l => { const a = nameOf[l.a], b = nameOf[l.b], small = Math.min(noncore[a]?.size || 0, noncore[b]?.size || 0);
+    if (small && l.n >= 5 && l.n >= 0.5 * small) out.push({ level: "suggestion", rule: 7, message: `${a} and ${b}: share ${l.n} files, ${Math.round(100 * l.n / small)}% of the smaller one's own and shared files; consider merging them` }); });
+  const order = ["error", "warning", "suggestion", "list"];
+  return out.sort((x, y) => order.indexOf(x.level) - order.indexOf(y.level) || x.rule - y.rule);
+}
+
+// catalog-info.yaml for the edited features. Strings are written as JSON, which YAML reads as-is.
+function catalogYaml(O, E) {
+  const pageInfo = {}; O.features.forEach(f => f.pages.forEach(s => pageInfo[s.file] = s));
+  const glob = r => r.replace(/[*?[]/g, c => "[" + c + "]");          // a route is literal text, not a pattern
+  const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "feature";
+  const q = JSON.stringify;
+  const docs = E.filter(e => e.pages.length).map(e => {
+    const routes = [], pages = [];
+    e.pages.forEach(pf => { const s = pageInfo[pf]; if (!s || s.route === s.file) pages.push(pf); else s.routes.forEach(r => routes.includes(glob(r)) || routes.push(glob(r))); });
+    return ["apiVersion: appxray/v1alpha1", "kind: Feature", "metadata:", `  name: ${q(slug(e.name))}`, `  title: ${q(e.name)}`,
+            ...(e.description.trim() ? [`  description: ${q(e.description.trim())}`] : []), "spec:",
+            ...(routes.length ? [`  routes: [${routes.sort().map(q).join(", ")}]`] : []), ...(pages.length ? [`  pages: [${pages.sort().map(q).join(", ")}]`] : [])].join("\n");
+  });
+  return `# Feature ontology for ${O.repo}, written by appxray's edit mode. Save it as catalog-info.yaml in the app root,\n` +
+         `# then run \`appxray check <app>\`. Routes are listed one by one; a glob ("/settings/*") can replace several.\n` + docs.join("\n---\n") + "\n";
+}
+function downloadCatalog() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([catalogYaml(ORIG, EDIT)], { type: "text/yaml" }));
+  a.download = "catalog-info.yaml"; document.body.append(a); a.click(); a.remove();
+}
+
+APP = boot(ORIG);
 </script>
 </body>
 </html>

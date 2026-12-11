@@ -86,3 +86,18 @@ def test_two_runs_write_the_same_bytes(tmp_path):
                        check=True, capture_output=True, env={**os.environ, "PYTHONHASHSEED": seed})
         out.append(j.read_bytes())
     assert len(set(out)) == 1
+
+
+def test_reach_data_reproduces_which_features_use_each_file(tmp_path):
+    """The edit mode recomputes the map in the browser from `reach`; it must give the CLI's used_by."""
+    from appxray.features import load_map
+    from appxray.web import export
+    from fixtures.apps import write_repo
+    from test_feature_page import APP
+    d = export(load_map(write_repo(tmp_path, APP)))
+    used = {}
+    for f in d["features"]:
+        for pg in f["pages"]:
+            for i in d["reach"][pg["file"]]:
+                used.setdefault(d["reach_files"][i], set()).add(f["name"])
+    assert {k: sorted(v) for k, v in used.items()} == d["used_by"]

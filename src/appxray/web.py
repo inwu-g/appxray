@@ -128,6 +128,8 @@ def export(ld) -> dict:
     owner = {p: names[fid] for p, fid in fm.file_feature.items()}
     flags, nclusters = cluster_check(keep, [(a, b) for a, b, _ in edges], owner)
 
+    reach_files = sorted(set().union(*fm.reach.values())) if fm.reach else []
+    reach_index = {f: i for i, f in enumerate(reach_files)}
     matched = {f["name"] for f in features if f["source"] == "ontology"}
     appwide_files = {p: len(ids) for p, ids in fm.used_by.items() if len(ids) > FEW_MAX}
     router = [e for e in ld.det.route_entries if e.framework != "manual"]
@@ -148,6 +150,9 @@ def export(ld) -> dict:
         "features": features,
         "unresolved": [{"route": e.route, "declared_in": e.declared_in, "line": e.line, "note": e.note}
                        for e in ld.det.unresolved],
+        # what each page reaches, as indexes into reach_files: lets the page recompute the map after edits
+        "reach_files": reach_files,
+        "reach": {pg: [reach_index[f] for f in sorted(fm.reach[pg])] for pg in sorted(fm.reach)},
         "checks": [c.as_dict() for c in check_run(ld)],
         "links": [{"a": a, "b": b, "n": len(ps), "files": sorted(ps)} for (a, b), ps in sorted(pair_files.items())],
         "core": _group(appwide_files, lambda p: _folder(p, 3)),
