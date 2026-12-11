@@ -8,9 +8,11 @@ know the product name the features**, and the code is fitted into them. When nob
 back to grouping pages by URL, and the map says so on every feature it guessed.
 
 No AI and no network: the map comes from parsing the code, so the same commit gives the same map, byte for byte, on
-every run.
+every run. That is what makes **`appxray diff`** possible: compare two commits and every difference comes from the
+change, so a pull request can show which features it touched.
 
 **[Try the live example](https://inwu-g.github.io/appxray/)**: click through the map in your browser, nothing to install.
+**[And a real diff](https://inwu-g.github.io/appxray/diff.html)**: what Bluesky's "Activity feed" pull request did to its map.
 
 ![The appxray feature map of the Bluesky app: features as circles, joined by the files they share](docs/map.png)
 
@@ -40,6 +42,7 @@ open path/to/app/.appxray/out/map.html
 | `appxray map <app>` | The feature graph as one offline HTML page. `-o FILE` to write elsewhere, `--json FILE` for the data. |
 | `appxray catalog <app>` | Writes `.appxray/catalog-info.draft.yaml`: the current map as an editable feature list. |
 | `appxray check <app>` | Checks your feature ontology against the rules below. Exit code 1 when there is an error, so it can run in CI. |
+| `appxray diff <app> --base REF` | How a change moves the map: the map at `REF` against the working tree (or `--head REF`). Prints a summary (`--markdown` for a pull request comment) and writes a map page with the changes marked. |
 | `appxray list <app>` | The same map as a plain list page. |
 | `appxray init <app>` | Detects framework and routes; writes `.appxray/detected.yaml` and a `config.yaml` to edit. |
 | `appxray config <app>` | Every setting and where its value comes from (default, detected, catalog, user). |
@@ -120,6 +123,31 @@ suggestions (1)
 unclaimed (1)
   [rule 6] no feature is named yet: all 18 features are the fallback (`appxray catalog` writes a draft to start from)
 ```
+
+## Feature diff
+
+```
+appxray diff path/to/app --base main                 # your working tree against main
+appxray diff path/to/app --base HEAD~1 --head HEAD   # two commits
+```
+
+Both sides are mapped the same way (the base in a temporary `git worktree`, with the config and ontology committed at
+that ref) and features are matched by name. On Bluesky's [Activity feed pull request](https://github.com/bluesky-social/social-app/commit/1917863c9),
+`appxray diff --base 1917863c9^ --head 1917863c9 --markdown` prints:
+
+> 0 features added, 0 removed, 1 changed, 17 unchanged; 20 files changed feature, 4 of them became shared core
+>
+> | | Feature | Change |
+> |---|---|---|
+> | ~ | **atmosphere** (changed) | +1 page (src/screens/Atmosphere/ActivityList/index.tsx); files +14 −2 |
+
+followed by the 20 files with the features that used them before and after. On the
+[diff page](https://inwu-g.github.io/appxray/diff.html) unchanged features are faded, a changed feature carries its
+"+15 −2" (pages and files gained and lost), and opening it rings the files it gained in green.
+
+How it counts: a feature's "+" is files it started using that at most 2 other features use; "−" is files it stopped
+using. A file that becomes shared core (used by 4 or more features) is listed once under "became shared core", not
+added to every feature.
 
 ## Config
 

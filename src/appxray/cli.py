@@ -4,6 +4,7 @@
   appxray list <repo>      the same map as a plain list page (.appxray/out/features.html)
   appxray catalog <repo>   write a draft feature ontology from the current map (.appxray/catalog-info.draft.yaml)
   appxray check <repo>     check the feature ontology against the rules (exit code 1 when there is an error)
+  appxray diff <repo> --base REF   how a change moves the feature map (.appxray/out/diff.html)
   appxray init <repo>      detect framework, routes and features; write .appxray/detected.yaml and config.yaml
   appxray config <repo>    show every setting and where its value comes from"""
 from __future__ import annotations
@@ -173,8 +174,38 @@ def check_cmd(argv) -> int:
     return 1 if any(f.level == "error" for f in found) else 0
 
 
-COMMANDS = {"map": map_cmd, "list": list_cmd, "catalog": catalog_cmd, "check": check_cmd, "init": init_cmd,
-            "config": config_cmd}
+def diff_cmd(argv) -> int:
+    from . import diff as DF
+    from .web import render
+    ap = argparse.ArgumentParser(prog="appxray diff", description="How a change moves the feature map: the map at --base "
+                                 "against the working tree (or --head), as a summary and a map page with the changes marked.")
+    _common(ap)
+    ap.add_argument("--base", required=True, help="git ref to compare against, e.g. main or HEAD~1")
+    ap.add_argument("--head", default=None, help="git ref for the new side (default: the working tree)")
+    ap.add_argument("--markdown", action="store_true", help="print the summary as Markdown (for a pull request comment)")
+    ap.add_argument("-o", "--out", type=Path, default=None, help="default: <repo>/.appxray/out/diff.html")
+    a = ap.parse_args(argv)
+    from .catalog import CatalogError
+    from .config import ConfigError
+    import subprocess as sp
+    try:
+        base = DF.map_at(a.repo, a.base, a.config, a.framework)
+        head = DF.map_at(a.repo, a.head, a.config, a.framework)
+    except sp.CalledProcessError as e:
+        print(f"appxray: git failed: {(e.stderr or '').strip() or e}", file=sys.stderr)
+        return 2
+    d = DF.compare(base.data, head.data)
+    side = lambda s: {"ref": s.ref, "commit": s.commit}
+    data = {**head.data, "diff": {**d, "base": side(base), "head": side(head)}}
+    out = _out(a.repo, a.out, "diff.html")
+    out.write_text(render(head.loaded, data))
+    print(DF.text(d, base, head, markdown=a.markdown))
+    print(out, file=sys.stderr if a.markdown else sys.stdout)
+    return 0
+
+
+COMMANDS = {"map": map_cmd, "list": list_cmd, "catalog": catalog_cmd, "check": check_cmd, "diff": diff_cmd,
+            "init": init_cmd, "config": config_cmd}
 
 
 def main(argv=None) -> int:

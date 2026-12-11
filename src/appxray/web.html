@@ -10,18 +10,18 @@ body { margin: 0; }
 /* Layout: starting-point strip, then the graph canvas with a detail panel beside it (stacked on phones). */
 :root {
   --bg: #f3f5f6; --panel: #ffffff; --fg: #14181c; --mute: #5b646d; --line: #d3d9de; --halo: #ffffff;
-  --accent: #0f6c7a; --warn: #a2620b; --warn-bg: #fbf1df; --flag: #c2410c;
+  --accent: #0f6c7a; --warn: #a2620b; --warn-bg: #fbf1df; --flag: #c2410c; --add: #2e9e5b;
   --c-page: #6b4fc2; --c-few: #2f9fa8; --c-core: #c98a1b; --c-shell: #4d63b8;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0f1215; --panel: #161a1e; --fg: #e6e9ec; --mute: #97a1aa; --line: #2b3137; --halo: #161a1e;
-  --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c;
+  --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c; --add: #2e9e5b;
   --c-page: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0f1215; --panel: #161a1e; --fg: #e6e9ec; --mute: #97a1aa; --line: #2b3137; --halo: #161a1e;
-  --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c;
+  --accent: #4fb8c6; --warn: #e3a54a; --warn-bg: #2a2114; --flag: #fb923c; --add: #2e9e5b;
   --c-page: #a28cf0; --c-few: #57c2c9; --c-core: #e0a53c; --c-shell: #8596e0; color-scheme: dark }
 body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
 .wrap { max-width: 1440px; margin: 0 auto; padding-block: 24px 40px;
@@ -100,6 +100,14 @@ svg.focus .node.hot, svg.focus .link.hot { opacity: 1; stroke-opacity: .9; }
 @media (prefers-reduced-motion: reduce) { .node, .link { transition: none; } }
 svg.flagmode .n-file:not(.flagged) { opacity: .3; }
 svg:not(.flagmode) g.badge, svg:not(.flagmode) circle.flagring { display: none; }   /* review marks only while Cluster check is on */
+/* diff: what a change did to the map */
+.dbadge rect { fill: var(--flag); } .dbadge.added rect { fill: var(--add); } .dbadge text { fill: #fff; font: 600 calc(10px / var(--k, 1)) var(--mono); stroke: none; text-anchor: middle; pointer-events: none; }
+svg.diffmode .n-feature.d-same { opacity: .3; }
+.n-feature.d-added circle.body { stroke: var(--add) !important; stroke-width: 4 !important; stroke-dasharray: none !important; }
+.n-feature.d-changed circle.body { stroke: var(--flag) !important; stroke-width: 3 !important; }
+circle.addring { fill: none; stroke: var(--add); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.diffbar { order: -1; grid-column: 1 / -1; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; background: var(--warn-bg); }
+.diffbar b { color: var(--flag); } .plus { color: var(--add); font-family: var(--mono); } .minus { color: var(--flag); font-family: var(--mono); }
 .hull { fill-opacity: .08; stroke-opacity: .55; stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: pointer; }
 .hull.fallback { stroke-dasharray: 6 4; }
 text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: var(--halo); stroke-linejoin: round; pointer-events: none; text-anchor: middle; }
@@ -204,6 +212,18 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
          "They come from URL grouping, not from a feature list anyone wrote. Name features in catalog-info.yaml to replace them."]
       : "Every feature comes from the ontology or your config.")
   );
+  // ---------------------------------------------------------------- diff (appxray diff): what a change did
+  const DF = D.diff ? { ...D.diff, added: new Set(D.diff.moved.filter(m => m.after.some(n => !m.before.includes(n))).map(m => m.file)) } : null;
+  const dLabel = name => { const x = DF && DF.features[name]; if (!x || x.status === "same") return "";
+    if (x.status === "added") return "new"; const a = x.files_added.length + x.pages_added.length, r = x.files_removed.length + x.pages_removed.length;
+    return [a ? "+" + a : "", r ? "−" + r : ""].filter(Boolean).join(" ") || "~"; };
+  if (DF) {
+    const st = s => Object.entries(DF.features).filter(([, f]) => f.status === s).map(([n]) => n);
+    const lab = s => s.commit && s.commit !== s.ref ? `${s.ref} (${s.commit})` : s.ref;
+    $("start").append(h("div", { class: "diffbar" }, h("b", {}, "Diff: "), `${lab(DF.base)} → ${lab(DF.head)}. `,
+      `${st("added").length} feature${st("added").length === 1 ? "" : "s"} added, ${st("removed").length} removed, ${st("changed").length} changed, ${st("same").length} unchanged (faded); ${DF.moved.length} files changed feature${DF.became_core.length ? `, ${DF.became_core.length} of them became shared core` : ""}. `,
+      st("removed").length ? `Removed: ${st("removed").join(", ")}. ` : "", "Numbers on a feature count pages and files it gained (+) and lost (−); green rings mark files it gained."));
+  }
   const CK = D.checks || [], LV = ["error", "warning", "suggestion", "list"];
   const LVN = { error: ["error", "errors"], warning: ["warning", "warnings"], suggestion: ["suggestion", "suggestions"], list: ["unclaimed", "unclaimed"] };
   const LVH = { error: "Errors: fix these before trusting the map", warning: "Warnings", suggestion: "Suggestions (never applied)", list: "Not in a named feature" };
@@ -280,6 +300,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
 
   // ---------------------------------------------------------------- svg
   const svg = d3.select("#web");
+  svg.classed("diffmode", !!DF);
   const defs = svg.append("defs");
   defs.append("marker").attr("id", "arr").attr("viewBox", "0 0 10 10").attr("refX", 10).attr("refY", 5)
     .attr("markerWidth", 5).attr("markerHeight", 5).attr("orient", "auto")
@@ -351,10 +372,17 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
       return g;
     });
     nodeSel.attr("class", d => "node n-" + d.kind + (d.kind === "feature" && isFallback(d.f) ? " fallback" : "") + (d.open ? " open" : "") +
+      (DF && d.kind === "feature" ? " d-" + (DF.features[d.name]?.status || "same") : "") +
       (d.kind === "file" ? " cat-" + d.cat + (FLAGS[d.path] ? " flagged" : "") : ""));
     nodeSel.select("circle.body").attr("r", d => d.r)
       .style("fill", d => d.kind === "feature" ? colorOf[d.name] : d.kind === "file" && d.cat === "own" ? colorOf[d.home] : null);
     nodeSel.selectAll("circle.flagring").data(d => d.kind === "file" && FLAGS[d.path] ? [d] : []).join("circle").attr("class", "flagring").attr("r", d => d.r + 3.5);
+    nodeSel.selectAll("circle.addring").data(d => d.kind === "file" && DF && DF.added.has(d.path) ? [d] : []).join("circle").attr("class", "addring").attr("r", d => d.r + 3);
+    nodeSel.selectAll("g.dbadge").data(d => d.kind === "feature" && !d.open && dLabel(d.name) ? [d] : []).join(enter => {
+      const g = enter.append("g"); g.append("rect").attr("rx", 7); g.append("text").attr("dy", "0.35em"); return g;
+    }).attr("class", d => "dbadge " + DF.features[d.name].status).attr("transform", d => `translate(${d.r * .72},${-d.r * .72})`)
+      .call(g => { g.select("text").text(d => dLabel(d.name)); g.select("rect").attr("x", d => -(dLabel(d.name).length * 3.4 + 6)).attr("y", -7)
+        .attr("width", d => dLabel(d.name).length * 6.8 + 12).attr("height", 14); });
     nodeSel.selectAll("g.badge").data(d => d.kind === "feature" && !d.open && flagsBy[d.name] ? [d] : []).join(enter => {
       const g = enter.append("g").attr("class", "badge");
       g.append("circle").attr("class", "badge-bg"); g.append("text").attr("class", "badge-t").attr("dy", "0.35em");
@@ -529,6 +557,10 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
         h("dt", {}, "shared with 1–2 others"), h("dd", {}, fmt(Object.values(f.shared).flat().length)),
         h("dt", {}, "from the shared core (4+)"), h("dd", {}, fmt(f.appwide)),
         h("dt", {}, "flagged by cluster check"), h("dd", {}, (flagsBy[f.name] || []).length)));
+    const dd = DF && DF.features[f.name];
+    if (dd && dd.status !== "same") p.append(h("div", { class: "sub" }, `in this change (${dd.status})`), h("ul", { class: "list" },
+      dd.pages_added.map(x => fileBtn(x, "+ page")), dd.pages_removed.map(x => h("li", { class: "mono minus" }, "− page " + x)),
+      dd.files_added.map(x => fileBtn(x, "+ file")), dd.files_removed.map(x => h("li", { class: "mono minus" }, "− " + x))));
     if (flagsBy[f.name]) p.append(h("div", { class: "sub" }, "flagged files"), h("ul", { class: "list" }, flagsBy[f.name].map(x => fileBtn(x, "→ " + FLAGS[x].suggests))));
     const nb = D.links.filter(l => idOf[l.a] === f.name || idOf[l.b] === f.name).sort((a, b) => b.n - a.n);
     if (nb.length) p.append(h("div", { class: "sub" }, "connected features"), h("ul", { class: "list" },
