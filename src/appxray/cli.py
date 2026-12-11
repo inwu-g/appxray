@@ -105,6 +105,12 @@ def map_cmd(argv) -> int:
                             for s, n in src.most_common()))
     if fb:
         print(f"  {fb} of {len(data['features'])} features are fallback: name them in catalog-info.yaml (`appxray catalog` writes a draft)")
+    if data["unresolved"]:
+        u = data["unresolved"]
+        print(f"  WARNING: {len(u)} route{'' if len(u) == 1 else 's'} could not be read; "
+              f"{'its page is' if len(u) == 1 else 'their pages are'} missing from the map: "
+              + ", ".join(e["route"] for e in u[:6]) + (", ..." if len(u) > 6 else "")
+              + " (list them under `pages: extra:`)")
     lv = Counter(c["level"] for c in data["checks"])
     if lv["error"] or lv["warning"] or lv["suggestion"]:
         n = lambda k: f"{lv[k]} {k}{'' if lv[k] == 1 else 's'}"

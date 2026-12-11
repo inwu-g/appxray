@@ -146,6 +146,8 @@ def export(ld) -> dict:
                      "files": sorted(p for p in ld.symbols.reach(s.starts) if fm.marker.get(p) == "ignored pages only")}
                     for s in fm.ignored],
         "features": features,
+        "unresolved": [{"route": e.route, "declared_in": e.declared_in, "line": e.line, "note": e.note}
+                       for e in ld.det.unresolved],
         "checks": [c.as_dict() for c in check_run(ld)],
         "links": [{"a": a, "b": b, "n": len(ps), "files": sorted(ps)} for (a, b), ps in sorted(pair_files.items())],
         "core": _group(appwide_files, lambda p: _folder(p, 3)),

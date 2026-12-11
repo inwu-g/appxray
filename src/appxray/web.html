@@ -47,6 +47,7 @@ header p { max-width: 90ch; }
 .tier p { font-size: 13px; color: var(--mute); }
 .start-note { grid-column: 1 / -1; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .start-note b { color: var(--warn); }
+.start-note.unread b { color: var(--flag); }
 .checks { grid-column: 1 / -1; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .checks summary { cursor: pointer; font-weight: 600; }
 .checks.has-error summary { color: var(--flag); }
@@ -224,6 +225,9 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
       `${st("added").length} feature${st("added").length === 1 ? "" : "s"} added, ${st("removed").length} removed, ${st("changed").length} changed, ${st("same").length} unchanged (faded); ${DF.moved.length} files changed feature${DF.became_core.length ? `, ${DF.became_core.length} of them became shared core` : ""}. `,
       st("removed").length ? `Removed: ${st("removed").join(", ")}. ` : "", "Numbers on a feature count pages and files it gained (+) and lost (−); green rings mark files it gained."));
   }
+  const UR = D.unresolved || [];
+  if (UR.length) $("start").append(h("div", { class: "start-note unread" }, h("b", {}, `${UR.length} route${UR.length === 1 ? "" : "s"} could not be read, so ${UR.length === 1 ? "its page is" : "their pages are"} missing from this map. `),
+    UR.slice(0, 8).map(e => `${e.route} (${e.declared_in}:${e.line}${e.note ? ", " + e.note : ""})`).join("; ") + (UR.length > 8 ? " …" : "") + ". List them under pages: extra: in .appxray/config.yaml."));
   const CK = D.checks || [], LV = ["error", "warning", "suggestion", "list"];
   const LVN = { error: ["error", "errors"], warning: ["warning", "warnings"], suggestion: ["suggestion", "suggestions"], list: ["unclaimed", "unclaimed"] };
   const LVH = { error: "Errors: fix these before trusting the map", warning: "Warnings", suggestion: "Suggestions (never applied)", list: "Not in a named feature" };

@@ -6,7 +6,8 @@ that names the feature, page or pattern involved:
   error       the ontology says something the map cannot honour; fix it before trusting the map
               (rule 3: a feature matches no page; rule 4: two features claim one page; rule 5: a listed page file
               does not exist)
-  warning     probably a mistake (rule 1: a feature has no file of its own; rule 8: no description)
+  warning     probably a mistake (rule 1: a feature has no file of its own; rule 6: routes the router declares that
+              could not be read, so their pages are missing; rule 8: no description)
   suggestion  evidence for a different cut, never applied (rule 7: split or merge)
   list        pages no feature claims (rule 6)
 
@@ -126,6 +127,14 @@ def run(ld) -> list[Finding]:
         if small and n >= MERGE_MIN_FILES and n >= MERGE_SHARE * small:
             out.append(Finding("suggestion", 7, f"{name[a]} and {name[b]}: share {n} files, {round(100 * n / small)}% "
                                                 f"of the smaller one's own and shared files; consider merging them"))
+
+    # rule 6, first half: routes the router declares but appxray could not read are missing from the map entirely
+    unread = ld.det.unresolved
+    if unread:
+        shown = "; ".join(f"{e.route} ({e.declared_in}:{e.line}{', ' + e.note if e.note else ''})" for e in unread[:5])
+        out.append(Finding("warning", 6, f"{len(unread)} route{'' if len(unread) == 1 else 's'} could not be read, so "
+                                         f"{'its page is' if len(unread) == 1 else 'their pages are'} missing from the map: "
+                                         f"{shown}{' ...' if len(unread) > 5 else ''} (list them under pages: extra:)"))
 
     # rule 6: pages no feature claims (only meaningful once features have been named)
     globs = list((st.value("group") or {}).keys())

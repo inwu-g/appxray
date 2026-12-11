@@ -82,3 +82,14 @@ def test_check_command_exits_1_on_errors_and_the_map_carries_the_findings(tmp_pa
 def test_check_command_exits_0_without_errors(tmp_path, capsys):
     _, r = findings(tmp_path, feature("home", ["/"]))
     assert main(["check", str(r)]) == 0
+
+
+def test_routes_that_could_not_be_read_are_a_warning_and_shown_on_the_map(tmp_path, capsys):
+    from fixtures import apps
+    r = apps.write_repo(tmp_path, apps.REACT_NAVIGATION)
+    got = [(f.level, f.rule, f.message) for f in run(load_map(r))]
+    msg = [m for lv, rule, m in got if lv == "warning" and rule == 6]
+    assert len(msg) == 1 and apps.REACT_NAVIGATION_UNRESOLVED in msg[0] and "missing from the map" in msg[0]
+    assert [u["route"] for u in export(load_map(r))["unresolved"]] == [apps.REACT_NAVIGATION_UNRESOLVED]
+    assert main(["map", str(r)]) == 0
+    assert "WARNING: 1 route could not be read" in capsys.readouterr().out
