@@ -82,6 +82,8 @@ def export(ld) -> dict:
     names = {f.id: f.name for f in fm.features}
     cat = st.value("catalog") or []
     titles = {c.title for c in cat}
+    kind = {c.title: c.type for c in cat}
+    used_as = Counter(t for u in fm.uses.values() for t in u)
     desc = {c.title: c.description for c in cat}
     cat_entries = {e for c in cat for e in c.pages}
     config_entries = [e for e in (st.value("extra_pages") or []) if e not in cat_entries]
@@ -110,6 +112,8 @@ def export(ld) -> dict:
         features.append({
             "id": f.id, "name": f.name, "url": f.url, "source": source, "fallback": fallback,
             "description": desc.get(f.name, ""), "used": used, "appwide": appwide,
+            "type": kind.get(f.name, "feature"), "paths": f.paths, "anchored": f.anchored,
+            "uses": {names[t]: n for t, n in fm.uses.get(f.id, {}).items()}, "used_by_features": used_as[f.id],
             "pages": [{"route": s.route, "routes": s.routes, "url": s.url, "file": s.file} for s in f.pages],
             "sections": [{"name": n, "file": p} for n, p in f.sections],
             "own": _group(own, _folder),
@@ -128,7 +132,7 @@ def export(ld) -> dict:
     owner = {p: names[fid] for p, fid in fm.file_feature.items()}
     flags, nclusters = cluster_check(keep, [(a, b) for a, b, _ in edges], owner)
 
-    reach_files = sorted(set().union(*fm.reach.values())) if fm.reach else []
+    reach_files = sorted(set().union(*fm.reach.values(), *fm.anchor_reach.values()))
     reach_index = {f: i for i, f in enumerate(reach_files)}
     matched = {f["name"] for f in features if f["source"] == "ontology"}
     appwide_files = {p: len(ids) for p, ids in fm.used_by.items() if len(ids) > FEW_MAX}
@@ -153,6 +157,9 @@ def export(ld) -> dict:
         # what each page reaches, as indexes into reach_files: lets the page recompute the map after edits
         "reach_files": reach_files,
         "reach": {pg: [reach_index[f] for f in sorted(fm.reach[pg])] for pg in sorted(fm.reach)},
+        # anchors: which feature each anchored file belongs to, and what each feature's anchored files reach
+        "anchored": {p: names[fid] for p, fid in sorted(fm.anchored.items())},
+        "anchor_reach": {names[fid]: [reach_index[f] for f in sorted(r)] for fid, r in fm.anchor_reach.items()},
         "checks": [c.as_dict() for c in check_run(ld)],
         "links": [{"a": a, "b": b, "n": len(ps), "files": sorted(ps)} for (a, b), ps in sorted(pair_files.items())],
         "core": _group(appwide_files, lambda p: _folder(p, 3)),

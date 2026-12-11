@@ -151,7 +151,7 @@ def catalog_cmd(argv) -> int:
         return 2
     out = Path(a.repo) / DRAFT
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(draft(ld.fmap))
+    out.write_text(draft(ld.fmap, ld.settings.value("catalog")))
     print(f"{len(ld.fmap.features)} features written as a draft. Review it, then save it as catalog-info.yaml in the repo root.")
     print(out)
     return 0

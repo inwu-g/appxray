@@ -20,11 +20,11 @@ from .datadir import data_dir
 DEFAULT_IGNORE = ["/debug", "/debug/*", "/dev", "/dev/*", "/sys/*", "*Tester", "*NotFound", "/404", "/not-found"]
 
 # Every key config.yaml may hold; anything else is an error, so a typo is never silently ignored.
-KNOWN = {"framework": (), "shell": (), "features": ("rename", "group"), "pages": ("extra", "ignore", "keep", "default_ignore"),
+KNOWN = {"framework": (), "shell": (), "features": ("rename", "group", "paths"), "pages": ("extra", "ignore", "keep", "default_ignore"),
          "ignore": ("paths",)}
 
 DEFAULTS = {"framework": None, "rename": {}, "ignore": [], "extra_pages": [],
-            "shell": [], "entry_ignore": [], "default_ignore": DEFAULT_IGNORE, "keep": [], "group": {}, "catalog": []}
+            "shell": [], "entry_ignore": [], "default_ignore": DEFAULT_IGNORE, "keep": [], "group": {}, "anchors": {}, "catalog": []}
 
 
 class ConfigError(ValueError):
@@ -108,6 +108,8 @@ def load(repo: Path, config: Path | None = None) -> Settings:
             s.set("group", group, "catalog")
         if extra:
             s.set("extra_pages", extra, "catalog")
+        if catalog.anchors(cat):
+            s.set("anchors", catalog.anchors(cat), "catalog")
     if "entry_points" in user:
         raise ConfigError(f"{cfg_path}: `entry_points` is now `pages` (extra, ignore, keep, default_ignore); `shell` moved to the top level")
     feats, ign, ep = (_section(user, k, cfg_path) for k in ("features", "ignore", "pages"))
@@ -135,6 +137,8 @@ def load(repo: Path, config: Path | None = None) -> Settings:
         s.set("default_ignore", [], "user")
     if feats.get("group"):
         _merge(s, "group", _dict(feats["group"], f"{cfg_path}: features.group"))
+    if feats.get("paths"):
+        _merge(s, "anchors", _dict(feats["paths"], f"{cfg_path}: features.paths"))
     return s
 
 
@@ -180,6 +184,8 @@ features:
   rename:{"" if rename else " {}"}{chr(10) + ren if rename else "                          # settings: Account"}
   # group:                              # move pages (route or URL glob) into a feature
   #   "/help/*": Support
+  # paths:                              # anchors: files under a folder belong to a feature, however many pages use them
+  #   src/telemetry/: Telemetry
 
 pages:
   extra: []                             # pages the router does not list (a modal, a sheet), e.g. src/LoginModal.tsx

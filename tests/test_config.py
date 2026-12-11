@@ -126,5 +126,5 @@ def test_an_old_toml_config_is_not_silently_ignored(repo, capsys):
 
 
 def test_only_settings_that_change_the_map_exist():
-    assert sorted(C.DEFAULTS) == ["catalog", "default_ignore", "entry_ignore", "extra_pages", "framework", "group",
+    assert sorted(C.DEFAULTS) == ["anchors", "catalog", "default_ignore", "entry_ignore", "extra_pages", "framework", "group",
                                   "ignore", "keep", "rename", "shell"]

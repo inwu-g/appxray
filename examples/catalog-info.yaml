@@ -27,3 +27,13 @@ metadata:
 spec:
   routes: ["/welcome*"]
   pages: [src/screens/Onboarding/index.tsx]        # pages the router does not list (modals, sheets)
+---
+apiVersion: appxray/v1alpha1
+kind: Feature
+metadata:
+  name: telemetry
+  title: Telemetry
+  description: Usage events sent from every page
+spec:
+  type: capability                                 # no page of its own: its files come from its paths
+  paths: [src/telemetry/]                          # every file under here belongs to Telemetry, however many pages use it

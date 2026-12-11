@@ -4,10 +4,11 @@ Each finding has a level, the rule it belongs to (the numbers match the README's
 that names the feature, page or pattern involved:
 
   error       the ontology says something the map cannot honour; fix it before trusting the map
-              (rule 3: a feature matches no page; rule 4: two features claim one page; rule 5: a listed page file
-              does not exist)
-  warning     probably a mistake (rule 1: a feature has no file of its own; rule 6: routes the router declares that
-              could not be read, so their pages are missing; rule 8: no description)
+              (rule 3: a feature matches no page, or a capability matches no page and no file; rule 4: two features
+              claim one page, or two features' paths claim one file; rule 5: a listed page file or path does not exist)
+  warning     probably a mistake (rule 1: a feature has no file of its own; rule 4: a page lies under another
+              feature's paths; rule 6: routes the router declares that could not be read, so their pages are missing;
+              rule 8: no description)
   suggestion  evidence for a different cut, never applied (rule 7: split or merge)
   list        pages no feature claims (rule 6)
 
@@ -22,6 +23,8 @@ from __future__ import annotations
 import fnmatch
 from collections import defaultdict
 from dataclasses import dataclass
+
+from .features import anchor_match
 
 SPLIT_SHARE = 0.5
 SPLIT_MIN_PAGES = 4
@@ -55,12 +58,17 @@ def run(ld) -> list[Finding]:
     out: list[Finding] = []
     by_name = {f.name: f for f in fm.features}
 
-    # rule 3: every ontology feature has at least one page
+    # rule 3: every ontology feature has at least one page; a capability needs a page or an anchored file instead
     for c in cat:
         f = by_name.get(c.title)
-        if f is None or not f.pages:
+        if c.type == "capability":
+            if f is None or not (f.pages or f.anchored):
+                what = ", ".join([*c.routes, *c.pages, *c.paths]) or "no routes, pages or paths"
+                out.append(Finding("error", 3, f"{c.title}: capability matches no page and no file ({what})"))
+        elif f is None or not f.pages:
             what = ", ".join([*c.routes, *c.pages]) or "no routes and no pages"
-            out.append(Finding("error", 3, f"{c.title}: matches no page ({what})"))
+            hint = "; a feature with no page of its own is `type: capability`" if c.paths else ""
+            out.append(Finding("error", 3, f"{c.title}: matches no page ({what}){hint}"))
 
     # rule 4: one page, one feature. The same pattern in two features: the one written later wins. Different patterns
     # that match one page: the longest pattern wins.
@@ -85,10 +93,41 @@ def run(ld) -> list[Finding]:
         for g in c.pages:
             if not any(fnmatch.fnmatch(f, g) for f in manual):
                 out.append(Finding("error", 5, f"{c.title}: page file {g} does not exist (or is git-ignored)"))
+    paths = [p for p in ld.graph.paths if p in fm.marker] + sorted(ld.graph.variant_of)
+    anchors = st.value("anchors") or {}
+    for g, title in anchors.items():
+        if not any(anchor_match(g, p) for p in paths):
+            out.append(Finding("error", 5, f"{title}: path {g} matches no file (or it is git-ignored)"))
     cat_pages = {g for c in cat for g in c.pages}
     for g in st.value("extra_pages") or []:
         if g not in cat_pages and not any(fnmatch.fnmatch(f, g) for f in manual):
             out.append(Finding("error", 5, f"config pages.extra: {g} matches no file"))
+
+    # rule 4 for paths: one file, one feature. The same path in two features: the later one wins (as for routes).
+    # Two paths of different features over one file: the longest wins.
+    path_owner = defaultdict(list)
+    for c in cat:
+        for g in c.paths:
+            path_owner[g].append(c.title)
+    for g, titles in path_owner.items():
+        if len(set(titles)) > 1:
+            out.append(Finding("error", 4, f"path {g} is listed in {' and '.join(dict.fromkeys(titles))}; "
+                                           f"{titles[-1]} wins because it is written later"))
+    overlap = defaultdict(int)
+    for p in paths:
+        hits = sorted({(len(g), g, t) for g, t in anchors.items() if anchor_match(g, p)}, reverse=True)
+        if len({t for _, _, t in hits}) > 1:
+            overlap[tuple((g, t) for _, g, t in hits)] += 1
+    for hits, n in sorted(overlap.items()):
+        parts = ", ".join(f"{t} ({g})" for g, t in hits)
+        out.append(Finding("error", 4, f"{n} file{'' if n == 1 else 's'} under {parts}; {hits[0][1]} gets "
+                                       f"{'it' if n == 1 else 'them'} because its path is longest"))
+    for pg in fm.pages:
+        hits = sorted({(len(g), g, t) for g, t in anchors.items() if anchor_match(g, pg.file)}, reverse=True)
+        mine = next((f.name for f in fm.features if pg in f.pages), None)
+        if hits and hits[0][2] != mine:
+            out.append(Finding("warning", 4, f"page {pg.route} ({pg.file}) lies under {hits[0][2]}'s path {hits[0][1]} "
+                                             f"but belongs to {mine}: a page follows its route, not its folder"))
 
     # rule 1: a feature with no file of its own is probably not a separate feature
     own = defaultdict(int)

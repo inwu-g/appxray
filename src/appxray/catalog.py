@@ -12,6 +12,10 @@ kind of appxray's own, `Feature`. Other kinds (Component, System, API, ...) may 
     spec:
       routes: ["/messages", "/messages/*"]      # globs over a page's route names and URLs (the usual way)
       pages: [src/InboxModal.tsx]               # pages the router does not list (modals, sheets)
+      paths: [src/features/messages/]           # anchors: files here belong to the feature however many pages use them
+      type: feature                             # or `capability`: a feature with no page of its own (telemetry, graphql)
+
+A path is a folder (`src/telemetry/` or `src/telemetry`: every file under it), a file, or a glob (`src/*/telemetry/**`).
 
 Files read, in this order: `<repo>/catalog-info.yaml`, then `<repo>/.appxray/catalog-info.yaml`. `appxray catalog` writes a
 draft (`.appxray/catalog-info.draft.yaml`) from the current map; it is never read until someone renames it."""
@@ -26,6 +30,7 @@ import yaml
 FILES = ("catalog-info.yaml", ".appxray/catalog-info.yaml")
 DRAFT = ".appxray/catalog-info.draft.yaml"
 API_VERSION = "appxray/v1alpha1"
+TYPES = ("feature", "capability")
 
 
 class CatalogError(ValueError):
@@ -40,6 +45,8 @@ class Feature:
     routes: list = field(default_factory=list)
     pages: list = field(default_factory=list)
     file: str = ""
+    paths: list = field(default_factory=list)          # anchors: repo paths, folders or globs
+    type: str = "feature"                              # "feature" | "capability" (needs no page)
 
 
 def _strs(v, rel, key) -> list[str]:
@@ -72,9 +79,13 @@ def load(root) -> list[Feature]:
                 raise CatalogError(f"{rel}: a Feature has no metadata.name")
             if "entryPoints" in spec:
                 raise CatalogError(f"{rel}: feature {name}: `entryPoints` is now `pages`")
+            kind = str(spec.get("type") or "feature").lower()
+            if kind not in TYPES:
+                raise CatalogError(f"{rel}: feature {name}: `type` is {kind!r}; expected {' or '.join(TYPES)}")
             out.append(Feature(name=name, title=str(meta.get("title") or name), description=str(meta.get("description") or ""),
                                routes=_strs(spec.get("routes"), rel, "routes"),
-                               pages=_strs(spec.get("pages"), rel, "pages"), file=rel))
+                               pages=_strs(spec.get("pages"), rel, "pages"), file=rel,
+                               paths=_strs(spec.get("paths"), rel, "paths"), type=kind))
     return out
 
 
@@ -92,7 +103,12 @@ def as_settings(features: list[Feature]) -> tuple[dict, list]:
     return group, extra
 
 
-def draft(fmap) -> str:
+def anchors(features: list[Feature]) -> dict:
+    """{path glob: feature title} for every feature's `paths`."""
+    return {p: f.title for f in features for p in f.paths}
+
+
+def draft(fmap, catalog: list[Feature] | None = None) -> str:
     """A catalog that reproduces the current map, for a person to review, rename and commit."""
     head = ("# Draft feature ontology written by `appxray catalog`. Review it: rename, merge or split features, add\n"
             "# descriptions, then save it as catalog-info.yaml in the repo root. appxray never reads this draft file.\n")
@@ -106,10 +122,15 @@ def draft(fmap) -> str:
                 elif glob.escape(e.route) not in routes:
                     routes.append(glob.escape(e.route))    # a route like /p/[id] is literal text, not a glob
         spec = {}
+        known = next((c for c in catalog or [] if c.title == f.name), None)
+        if known is not None and known.type != "feature":
+            spec["type"] = known.type
         if routes:
             spec["routes"] = sorted(routes)
         if files:
             spec["pages"] = sorted(set(files))
+        if f.paths:
+            spec["paths"] = list(f.paths)
         docs.append({"apiVersion": API_VERSION, "kind": "Feature",
                      "metadata": {"name": _slug(f.name), "title": f.name}, "spec": spec})
     return head + yaml.safe_dump_all(docs, sort_keys=False, explicit_start=True)

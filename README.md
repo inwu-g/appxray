@@ -66,6 +66,11 @@ Three levels, and you only set the first:
 A **page** is anything the user sees as a whole: a route's screen, or a modal or sheet with no URL. A feature's files
 are every file its pages actually use, so moving a page moves its files with it.
 
+A feature can also own a folder (**`paths`**, its anchors): every file under it belongs to that feature however many
+pages use it, and the feature grows from those files too. That is how code with no page of its own (telemetry, a
+GraphQL client, a chat widget shown on many pages) gets a home instead of landing in the shared core. A feature made
+only of folders is a **capability** (`type: capability`).
+
 ## Where the features come from
 
 appxray uses the first of these that exists, feature by feature, and the page's banner shows which:
@@ -88,7 +93,24 @@ metadata:
 spec:
   routes: ["/settings", "/settings/*"]          # the pages, by URL: the usual way
   pages: [src/screens/DeleteAccountModal.tsx]   # only pages the router does not know (modals, sheets)
+  paths: [src/features/settings/]               # anchors: files here are Settings' however many pages use them
+---
+apiVersion: appxray/v1alpha1
+kind: Feature
+metadata:
+  name: telemetry
+  title: Telemetry
+  description: Usage events sent from every page
+spec:
+  type: capability                              # no page of its own; exempt from "every feature has a page"
+  paths: [src/telemetry/]
 ```
+
+A path is a folder (`src/telemetry/`, every file under it), a file, or a glob (`src/*/telemetry/**`). Page files are
+never taken by a path: a page follows its route. A page's reach stops at another feature's anchored files (it uses
+them, it does not absorb what is behind them), so the files only a feature's own pages and anchors lead to join that
+feature: what a chat widget renders stays with Chat even when five pages show the widget. The map shows, for each
+feature, which capabilities it uses.
 
 The quickest start: run `appxray catalog <app>`, edit the draft (rename, merge, split, describe), save it as
 `catalog-info.yaml` in the app root, then run `appxray check <app>`. A draft file is never read until you rename it. A
@@ -101,11 +123,11 @@ full example is in [`examples/catalog-info.yaml`](examples/catalog-info.yaml).
 
 | # | Rule | Checked |
 |---|---|---|
-| 1 | **A feature is something a user would name**: checkout, messages, settings. Not a code area (utils, api, components): shared code such as a design system, auth state or analytics lands in the shared core by itself. | warning when a feature has no file of its own |
+| 1 | **A feature is something a user would name**: checkout, messages, settings. Not a code area (utils, api, components): shared code such as a design system or auth state lands in the shared core by itself. Code with no page that you still want to see as one thing (telemetry, GraphQL) is a `capability` with `paths`. | warning when a feature has no file of its own |
 | 2 | **Name it in the product's words**: the menu or help-page name, not the folder name. | no |
-| 3 | **Every feature has at least one page.** | error |
-| 4 | **One page, one feature**: two features must not claim the same page. | error, naming both and the one that wins today |
-| 5 | **Prefer routes over files**: URL patterns survive refactors. List a file only for a page with no URL. | error when a listed file does not exist |
+| 3 | **Every feature has at least one page**, except a `capability`, which needs a page or a file under its `paths`. | error (a feature with `paths` and no page is told to become a capability) |
+| 4 | **One page, one feature; one file, one feature**: two features must not claim the same page, nor the same file through `paths`. | error, naming both and the one that wins today (the longest pattern); warning when a page lies under another feature's path |
+| 5 | **Prefer routes over files**: URL patterns survive refactors. List a file only for a page with no URL. | error when a listed file or a path matches nothing |
 | 6 | **Cover the whole app**: the goal is no dashed fallback feature left. | lists the pages no feature claims |
 | 7 | **Split or merge by evidence.** | suggestion (never applied) when a feature holds more than half of the pages, or two features share at least 5 files and at least half of the smaller one's non-core files |
 | 8 | **One-sentence description**, in the user's words. | warning when missing |
@@ -129,7 +151,8 @@ unclaimed (1)
 Press **Edit features** on the map: rename features, add descriptions, move a page to another feature (or a new
 one), merge two features by giving them one name. The map redraws as you go and marks what differs from the generated
 map, the same way `appxray diff` does, and the ontology check updates. **Download catalog-info.yaml** writes your
-edits as a feature ontology; put it in the app root and the CLI draws the same map. Edits stay in the browser tab
+edits as a feature ontology; put it in the app root and the CLI draws the same map. A feature's `paths` and `type` go with it
+when you rename or merge it, and are written back into the file. Edits stay in the browser tab
 until you download (the cluster check is not re-run for edits). Try it on the [live example](https://inwu-g.github.io/appxray/).
 
 ## Feature diff
@@ -167,6 +190,7 @@ framework: nextjs-app                 # skip detection
 features:
   rename: {settings: Account}         # rename a feature
   group: {"/help/*": Support}         # move pages (route or URL glob) into a feature
+  paths: {src/telemetry/: Telemetry}  # anchors: files under a folder belong to a feature (a new name makes a capability)
 
 pages:
   extra: [src/LoginModal.tsx]         # pages the router does not list
@@ -218,6 +242,10 @@ nothing.
 A page's files are what it actually uses: appxray follows the **names** a file imports (a function, a component, a
 hook), not whole files, so importing one helper from a big utility file does not pull in the rest of it.
 
+With anchors (`paths`): an anchored file belongs to its feature, and the walk from every page stops there; each feature
+also walks from its own anchored files. A file is then "used by" the features whose pages or anchors reach it, so a
+file that only one feature leads to is that feature's.
+
 ### The cluster check, exactly
 
 - Nodes: files used by 1–3 features. Edges: any renders / calls-a-hook / imports link between two of them,
@@ -232,6 +260,7 @@ hook), not whole files, so importing one helper from a big utility file does not
 |---|---|
 | Languages | JavaScript and TypeScript (`.js .jsx .ts .tsx .mjs .cjs`), parsed with tree-sitter. Not language-agnostic. |
 | Routers | Next.js (app and pages), Expo Router, Remix, React Router, React Navigation; anything else by listing pages |
+| Route paths | strings, and constants: `ROUTES.settings`, `` `${BASE}/x` ``, `"/a" + b`, a function whose one return is such an expression (`draftsPath()`, `p("users")`), `cond ? "/" : "/home"` (both). React Router route arrays held in a const, returned by a function, spread, or joined with `.concat`; `lazy: () => import(…)` and `lazy()` components. A path that is none of these is listed as not read, never guessed |
 | Imports | relative, tsconfig `paths` aliases, barrels and re-exports, platform variants (`.web.tsx`, `.native.tsx`), the repo's own workspace packages |
 
 npm packages are not followed: a feature's files are the repo's own.
@@ -245,7 +274,7 @@ No configuration, no feature ontology (December 2026).
 | [Bluesky social-app](https://github.com/bluesky-social/social-app) `17393322e` | React Navigation | 18 features, 95 pages (5 of them ignored) | `check`: profile and search share 50 files (98%), maybe one feature |
 | [Next.js commerce](https://github.com/vercel/commerce) `f7521d5` | Next.js app | 4 features, 5 pages | `check`: Home shares most of its files with product and search |
 | [cal.com](https://github.com/calcom/cal.com) `apps/web`, `ae027bb` | Next.js app + pages | 25 features, 81 pages | shared `packages/` not followed; 468 of 915 files reached by nothing (API routes among them); `e2e` and `icons` pages show as features (`check` warns about `e2e`) |
-| [Outline](https://github.com/outline/outline) `31ce117` | React Router | 3 features: **not usable** | routes built from helper functions (`path={draftsPath()}`) and lazy `Scenes.X.Component` are mostly not resolved |
+| [Outline](https://github.com/outline/outline) `31ce117` | React Router | 10 features, 12 pages (was 3 and 3 before route constants were read) | settings pages come from a runtime list (`config.path`) and `settingsPath(...args)`, so 17 routes are listed as not read; `/:tab?` (Home with a tab) shows as a fallback feature of its own |
 | [Documenso](https://github.com/documenso/documenso) `apps/remix`, `bcd8407` | React Router 7 + `remix-flat-routes` | no pages: **not supported** | `+` route folders are not read |
 
 ## Limits

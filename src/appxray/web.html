@@ -631,11 +631,15 @@ function boot(D, ST = {}) {
   function panelFeature(f) {
     const p = P(), isOpen = open.has(f.name);
     p.append(h("div", { class: "sub" }, "feature"), h("h2", {}, f.name),
-      h("div", {}, h("span", { class: "badge " + (isFallback(f) ? "fb" : "cfg") }, isFallback(f) ? `fallback · ${f.source}` : `from ${f.source}`), f.url ? h("span", { class: "mono mute" }, "  " + f.url) : null),
+      h("div", {}, h("span", { class: "badge " + (isFallback(f) ? "fb" : "cfg") }, isFallback(f) ? `fallback · ${f.source}` : `from ${f.source}`),
+        f.type === "capability" ? [" ", h("span", { class: "badge cfg", title: "a feature with no page of its own: its files come from its paths" }, "capability")] : null,
+        f.url ? h("span", { class: "mono mute" }, "  " + f.url) : null),
       ...(f.description ? [h("p", { class: "mute" }, f.description)] : []),
       h("div", { class: "chips" }, h("button", { type: "button", on: { click: () => { if (isOpen) open.delete(f.name); else open.add(f.name); render(); panelFeature(f); } } }, isOpen ? "Close this feature" : "Open into files")),
       h("dl", { class: "kv" },
         h("dt", {}, "pages"), h("dd", {}, f.pages.length),
+        ...((f.paths || []).length ? [h("dt", {}, "files under its paths"), h("dd", {}, fmt((f.anchored || []).length))] : []),
+        ...(f.used_by_features ? [h("dt", {}, "features that use them"), h("dd", {}, f.used_by_features)] : []),
         h("dt", {}, "files used, total"), h("dd", {}, fmt(f.used)),
         h("dt", {}, "only this feature"), h("dd", {}, fmt(Object.values(f.own).flat().length)),
         h("dt", {}, "shared with 1–2 others"), h("dd", {}, fmt(Object.values(f.shared).flat().length)),
@@ -651,11 +655,16 @@ function boot(D, ST = {}) {
     const nb = D.links.filter(l => idOf[l.a] === f.name || idOf[l.b] === f.name).sort((a, b) => b.n - a.n);
     if (nb.length) p.append(h("div", { class: "sub" }, "connected features"), h("ul", { class: "list" },
       nb.map(l => h("li", {}, h("button", { type: "button", on: { click: () => showLink(l) } }, h("span", { class: "cnt" }, `${l.n} files`), idOf[l.a] === f.name ? idOf[l.b] : idOf[l.a])))));
-    p.append(h("div", { class: "sub" }, "pages"), h("ul", { class: "list" }, f.pages.map(s => fileBtn(s.file, s.route.includes("/") ? null : s.route))));
+    const uses = Object.entries(f.uses || {}).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    if (uses.length) p.append(h("div", { class: "sub" }, "uses (files under their paths)"), h("ul", { class: "list" },
+      uses.map(([n, k]) => h("li", {}, h("button", { type: "button", on: { click: () => select(cache.get("F:" + n), n) } }, h("span", { class: "cnt" }, `${k} file${k === 1 ? "" : "s"}`), n)))));
+    if ((f.paths || []).length) p.append(h("div", { class: "sub" }, "paths"), h("ul", { class: "list" }, f.paths.map(g => h("li", { class: "mono" }, g))));
+    if (f.pages.length || f.type !== "capability")
+      p.append(h("div", { class: "sub" }, "pages"), h("ul", { class: "list" }, f.pages.map(s => fileBtn(s.file, s.route.includes("/") ? null : s.route))));
   }
   function panelFile(path) {
     const p = P(), users = D.used_by[path] || [];
-    const cat = pageOf[path] ? "page" : owner[path] ? "only one feature uses it" : users.length <= 3 ? `shared by ${users.length} features` : "shared core";
+    const cat = pageOf[path] ? "page" : (D.anchored || {})[path] ? `under ${D.anchored[path]}'s paths` : owner[path] ? "only one feature uses it" : users.length <= 3 ? `shared by ${users.length} features` : "shared core";
     p.append(h("div", { class: "sub" }, "file · " + cat), h("h2", { class: "mono" }, base(path)), h("p", { class: "mono mute" }, path), flagBox(path),
       h("div", { class: "sub" }, users.length ? `used by ${users.length} feature${users.length === 1 ? "" : "s"}` : "used by no feature page"),
       h("div", { class: "chips" }, users.map(featBtn)));
@@ -748,12 +757,15 @@ function boot(D, ST = {}) {
       h("p", { class: "note" }, "Rename, describe, move pages between features, or merge. The map redraws and compares itself with the generated map. Name a feature after another to merge them."),
       h("div", { class: "chips" },
         h("button", { type: "button", on: { click: downloadCatalog } }, "Download catalog-info.yaml"),
-        h("button", { type: "button", on: { click: () => { const n = ask(); if (n) editAction(E => E.push({ name: n, description: "", pages: [] })); } } }, "New feature"),
+        h("button", { type: "button", on: { click: () => { const n = ask(); if (n) editAction(E => E.push({ name: n, description: "", pages: [], type: "feature", paths: [], anchors: [] })); } } }, "New feature"),
         h("button", { type: "button", on: { click: resetEdits } }, "Reset")),
-      ...EDIT.map((e, i) => h("div", { class: "ed" + (e.pages.length ? "" : " empty") },
+      ...EDIT.map((e, i) => h("div", { class: "ed" + (e.pages.length || (e.anchors.length && e.type === "capability") ? "" : " empty") },
         h("input", { class: "ed-name", value: e.name, "aria-label": "feature name", on: { change: ev => editAction(E => { E[i].name = ev.target.value.trim() || E[i].name; }) } }),
         h("input", { value: e.description, placeholder: "one-sentence description", "aria-label": "description", on: { change: ev => editAction(E => { E[i].description = ev.target.value; }, false) } }),
-        e.pages.length ? null : h("div", { class: "row" }, "No pages yet: move pages here, or the feature is left out (rule 3)."),
+        e.pages.length ? null : (e.anchors || []).length && e.type === "capability"
+          ? h("div", { class: "row" }, `Capability: no page needed; its files come from ${e.paths.join(", ")}.`)
+          : (e.anchors || []).length ? h("div", { class: "row" }, `No pages, only paths (${e.paths.join(", ")}): make it a capability or move pages here (rule 3).`)
+          : h("div", { class: "row" }, "No pages yet: move pages here, or the feature is left out (rule 3)."),
         h("ul", {}, e.pages.map(pf => h("li", {}, h("span", { class: "mono", title: pf }, label(pf)),
           pick(e.name, v => { const to = v === "\u0000new" ? ask() : v; if (to) editAction(E => movePage(E, pf, to)); })))),
         h("div", { class: "row" }, "merge into", pick(null, v => { const to = v === "\u0000new" ? ask() : v; if (to && to !== e.name) editAction(E => { E[i].name = to; }); }, "—")))));
@@ -786,7 +798,9 @@ function reboot(D, ST) {
 // ---------------------------------------------------------------- the edit model
 const FEW = 3;
 function startEditing() {
-  EDIT = EDIT || ORIG.features.map(f => ({ name: f.name, description: f.description || "", pages: f.pages.map(s => s.file) }));
+  // anchors: the original features whose anchored files (and what they reach) this feature holds; they follow renames
+  EDIT = EDIT || ORIG.features.map(f => ({ name: f.name, description: f.description || "", pages: f.pages.map(s => s.file),
+    type: f.type || "feature", paths: [...(f.paths || [])], anchors: (f.paths || []).length ? [f.name] : [] }));
   reboot(applyEdits(ORIG, EDIT), { ...APP.snapshot(), editing: true });
 }
 function stopEditing() { reboot(ORIG, { ...APP.snapshot(), editing: false }); }
@@ -794,7 +808,7 @@ function resetEdits() { EDIT = null; startEditing(); }
 function movePage(E, pf, to) {
   E.forEach(e => { e.pages = e.pages.filter(x => x !== pf); });
   let t = E.find(e => e.name === to);
-  if (!t) { t = { name: to, description: "", pages: [] }; E.push(t); }
+  if (!t) { t = { name: to, description: "", pages: [], type: "feature", paths: [], anchors: [] }; E.push(t); }
   t.pages.push(pf);
 }
 function editAction(fn, redraw = true) {
@@ -802,19 +816,32 @@ function editAction(fn, redraw = true) {
   const merged = [];                                   // two features with one name are one feature
   for (const e of EDIT) {
     const m = merged.find(x => x.name === e.name);
-    if (m) { m.pages.push(...e.pages); m.description = m.description || e.description; } else merged.push({ ...e, pages: [...e.pages] });
+    if (m) { m.pages.push(...e.pages); m.description = m.description || e.description; m.paths.push(...e.paths.filter(g => !m.paths.includes(g)));
+             m.anchors.push(...e.anchors); if (e.type !== m.type) m.type = "feature"; }     // a capability only if both are
+    else merged.push({ ...e, pages: [...e.pages], paths: [...e.paths], anchors: [...e.anchors] });
   }
   EDIT = merged;
   if (redraw) reboot(applyEdits(ORIG, EDIT), { ...APP.snapshot(), editing: true });
 }
 
-// The map for the edited features, computed like the CLI does: a feature uses every file its pages reach.
+// The map for the edited features, computed like the CLI does: a feature uses every file its pages and its anchored
+// files reach (a page's reach stops at anchored files); an anchored file belongs to its feature, and the features
+// that reach it use that feature.
 function applyEdits(O, E) {
-  const files = O.reach_files, R = O.reach;
+  const files = O.reach_files, R = O.reach, AR = O.anchor_reach || {};
   const pageInfo = {}; O.features.forEach(f => f.pages.forEach(s => pageInfo[s.file] = s));
-  const feats = E.filter(e => e.pages.length);
+  const feats = E.filter(e => e.pages.length || e.anchors.length);
   const used = {};
   feats.forEach(e => e.pages.forEach(pf => (R[pf] || []).forEach(i => (used[files[i]] ||= new Set()).add(e.name))));
+  feats.forEach(e => e.anchors.forEach(a => (AR[a] || []).forEach(i => (used[files[i]] ||= new Set()).add(e.name))));
+  const holder = {}; feats.forEach(e => e.anchors.forEach(a => holder[a] = e.name));
+  const uses = {};
+  for (const [p, a] of Object.entries(O.anchored || {})) {
+    const own = holder[a]; if (!own) continue;
+    (used[p] || []).forEach(n => { if (n !== own) (uses[n] ||= {})[own] = ((uses[n] || {})[own] || 0) + 1; });
+    used[p] = new Set([own]);
+  }
+  const usedAs = {}; Object.values(uses).forEach(u => Object.keys(u).forEach(t => usedAs[t] = (usedAs[t] || 0) + 1));
   const used_by = {};
   Object.keys(used).sort().forEach(p => used_by[p] = [...used[p]].sort());
   const id = n => "edit:" + n;
@@ -828,8 +855,10 @@ function applyEdits(O, E) {
       else if (us.length <= FEW) (shared[us.filter(x => x !== e.name).join(" + ")] ||= []).push(p);
       else appwide++;
     }
+    const anchored = Object.entries(O.anchored || {}).filter(([, a]) => e.anchors.includes(a)).map(([p]) => p);
     return { id: id(e.name), name: e.name, url: null, source: "your edits", fallback: false, description: e.description,
-             used: n, appwide, pages: e.pages.map(pf => pageInfo[pf]).filter(Boolean), sections: [], own, shared };
+             used: n, appwide, pages: e.pages.map(pf => pageInfo[pf]).filter(Boolean), sections: [], own, shared,
+             type: e.type, paths: e.paths, anchored, uses: uses[e.name] || {}, used_by_features: usedAs[e.name] || 0 };
   }).sort((a, b) => b.pages.length - a.pages.length || (a.id < b.id ? -1 : 1));
   const pair = {};
   for (const [p, us] of Object.entries(used_by)) if (us.length >= 2 && us.length <= FEW)
@@ -872,9 +901,10 @@ function compareMaps(B, H) {
 // The ontology rules that apply to edits (see check.py; same thresholds).
 function editedChecks(E, D) {
   const out = [], nPages = D.features.reduce((s, f) => s + f.pages.length, 0);
-  E.filter(e => !e.pages.length).forEach(e => out.push({ level: "error", rule: 3, message: `${e.name}: matches no page` }));
+  E.filter(e => !e.pages.length && !(e.type === "capability" && e.anchors.length)).forEach(e => out.push({ level: "error", rule: 3,
+    message: e.anchors.length ? `${e.name}: matches no page; a feature with no page of its own is \`type: capability\`` : `${e.name}: matches no page` }));
   D.features.forEach(f => { if (!Object.values(f.own).flat().length) out.push({ level: "warning", rule: 1, message: `${f.name}: has no file of its own; everything it uses is shared with other features. Is it a separate feature?` }); });
-  E.filter(e => e.pages.length && !e.description.trim()).forEach(e => out.push({ level: "warning", rule: 8, message: `${e.name}: no description` }));
+  E.filter(e => (e.pages.length || e.anchors.length) && !e.description.trim()).forEach(e => out.push({ level: "warning", rule: 8, message: `${e.name}: no description` }));
   if (nPages >= 4) D.features.forEach(f => { if (f.pages.length > 0.5 * nPages) out.push({ level: "suggestion", rule: 7, message: `${f.name}: holds ${f.pages.length} of ${nPages} pages; consider splitting it` }); });
   const noncore = {};
   for (const [p, us] of Object.entries(D.used_by)) if (us.length <= FEW) us.forEach(n => (noncore[n] ||= new Set()).add(p));
@@ -891,12 +921,14 @@ function catalogYaml(O, E) {
   const glob = r => r.replace(/[*?[]/g, c => "[" + c + "]");          // a route is literal text, not a pattern
   const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "feature";
   const q = JSON.stringify;
-  const docs = E.filter(e => e.pages.length).map(e => {
+  const docs = E.filter(e => e.pages.length || e.paths.length).map(e => {
     const routes = [], pages = [];
     e.pages.forEach(pf => { const s = pageInfo[pf]; if (!s || s.route === s.file) pages.push(pf); else s.routes.forEach(r => routes.includes(glob(r)) || routes.push(glob(r))); });
     return ["apiVersion: appxray/v1alpha1", "kind: Feature", "metadata:", `  name: ${q(slug(e.name))}`, `  title: ${q(e.name)}`,
             ...(e.description.trim() ? [`  description: ${q(e.description.trim())}`] : []), "spec:",
-            ...(routes.length ? [`  routes: [${routes.sort().map(q).join(", ")}]`] : []), ...(pages.length ? [`  pages: [${pages.sort().map(q).join(", ")}]`] : [])].join("\n");
+            ...(e.type !== "feature" ? [`  type: ${q(e.type)}`] : []),
+            ...(routes.length ? [`  routes: [${routes.sort().map(q).join(", ")}]`] : []), ...(pages.length ? [`  pages: [${pages.sort().map(q).join(", ")}]`] : []),
+            ...(e.paths.length ? [`  paths: [${e.paths.map(q).join(", ")}]`] : [])].join("\n");
   });
   return `# Feature ontology for ${O.repo}, written by appxray's edit mode. Save it as catalog-info.yaml in the app root,\n` +
          `# then run \`appxray check <app>\`. Routes are listed one by one; a glob ("/settings/*") can replace several.\n` + docs.join("\n---\n") + "\n";

@@ -290,17 +290,49 @@ def _react_navigation(code: _Code):
             yield RouteEntry("react-navigation", name, file, f.path, n.start_point[0] + 1)
 
 
+_RR_CREATE = ("createBrowserRouter", "createHashRouter", "createMemoryRouter", "createStaticRouter", "useRoutes")
+
+
 def _react_router(code: _Code):
+    """`<Route path element>` trees, and route objects `{path, element | Component | lazy, children}` in the array given
+    to createBrowserRouter / useRoutes (and the other create*Router). A path may be a string or a constant
+    (`ROUTES.settings`, `` `${BASE}/x` ``, `path('x')`: see `_const_value`); an array may be written in place, held in a
+    const, returned by a function, spread from either, or joined with `.concat`. A path that is not constant, or an
+    array that cannot be followed, is listed as unresolved (never filed under its parent's path)."""
     for f, tree in code.trees(b"Route"):
-        yield from _rr_jsx(code, f, tree, "")
-    for f, tree in code.trees(b"Router("):
+        yield from _rr_jsx(code, f, tree, [""])
         for n in _walk(tree):
-            if n.type == "call_expression" and _text(n.child_by_field_name("function")).endswith(
-                    ("createBrowserRouter", "createHashRouter", "createMemoryRouter", "useRoutes")):
-                args = n.child_by_field_name("arguments")
-                arr = next((c for c in args.children if c.type == "array"), None) if args else None
-                if arr is not None:
-                    yield from _rr_objects(code, f, arr, "")
+            if n.type == "call_expression":
+                fn = n.child_by_field_name("function")
+                if fn is not None and _text(fn).split(".")[-1] in _RR_CREATE:
+                    args = n.child_by_field_name("arguments")
+                    first = args.named_children[0] if args is not None and args.named_children else None
+                    if first is not None:
+                        yield from _rr_array(code, f, first, ("",), 0, set())
+
+
+def _rr_paths(code, f, parents, v):
+    """([routes], note): the routes of a `path` value under each of `parents` (a path with two constant values gives
+    two routes); ([], note) when it is not constant or its parent was not read (`parents` empty)."""
+    if v is None:
+        return ([p or "/" for p in parents], "") if parents else ([], "inside a route whose path was not read")
+    v = _unwrap(v)
+    got = _const_values(code, f, v)
+    if got is None:
+        return [], f"route path {_text(v)[:60]} is not a constant (not read)"
+    out = [re.sub(r"/{2,}", "/", g if g.startswith("/") else _join(p, g))
+           for g in got for p in (parents if not g.startswith("/") else [None])]
+    if not parents and any(not g.startswith("/") for g in got):
+        return [], "inside a route whose path was not read"
+    return list(dict.fromkeys(out)), ""
+
+
+def _rr_entries(f, routes, note, comp_file, node, comp=None):
+    line = node.start_point[0] + 1
+    if not routes:
+        return [RouteEntry("react-router", f"<{f.path}:{line}>", None, f.path, line, note)]
+    why = "" if comp_file else f"{comp} comes from a package or is not found" if comp else "no component"
+    return [RouteEntry("react-router", r, comp_file, f.path, line, why) for r in routes]
 
 
 def _rr_jsx(code, f, node, parent):
@@ -310,32 +342,168 @@ def _rr_jsx(code, f, node, parent):
             nm = op.child_by_field_name("name") if op is not None else None
             if nm is not None and _text(nm) == "Route":
                 a = _attrs(op)
-                path = _join(parent, _string(a.get("path")))
-                comp = _component_name(a.get("element") or a.get("Component") or a.get("component"))
-                if comp:
-                    yield RouteEntry("react-router", path, code.component_file(f, comp), f.path, op.start_point[0] + 1)
+                paths, note = _rr_paths(code, f, parent, a.get("path"))
+                comp_v = a.get("element") or a.get("Component") or a.get("component")
+                comp, file = _rr_component(code, f, comp_v, a.get("lazy"))
+                if comp or file or not paths:
+                    yield from _rr_entries(f, paths, note, file, op, comp)
                 if c.type == "jsx_element":
-                    yield from _rr_jsx(code, f, c, path)
+                    yield from _rr_jsx(code, f, c, paths)
                 continue
         yield from _rr_jsx(code, f, c, parent)
 
 
-def _rr_objects(code, f, arr, parent):
-    for obj in arr.children:
-        if obj.type != "object":
-            continue
-        props = {}
-        for p in obj.children:
-            if p.type == "pair":
-                k = p.child_by_field_name("key")
-                props[_text(k).strip("'\"")] = p.child_by_field_name("value")
-        path = _join(parent, _string(props.get("path")))
-        comp = _component_name(props.get("element") or props.get("Component"))
-        if comp:
-            yield RouteEntry("react-router", path, code.component_file(f, comp), f.path, obj.start_point[0] + 1)
-        kids = props.get("children")
-        if kids is not None and kids.type == "array":
-            yield from _rr_objects(code, f, kids, path)
+def _rr_lazy(code, f, v):
+    """The file of `lazy: () => import('./Page')`, or None."""
+    spec = _first_import(v) if v is not None else None
+    return scan_js.resolve(spec, f.path, code.by.keys(), code.aliases) if spec else None
+
+
+def _lazy_const(code, f, name):
+    """The file a `const name = lazy(() => import('…'))` (here or imported, any wrapper) loads, or None."""
+    for path, decl in _decl_sites(code, f, name):
+        for d in _walk(_tree(code, path)):
+            if d.type == "variable_declarator" and _text(d.child_by_field_name("name")) == decl:
+                spec = _first_import(d.child_by_field_name("value")) if d.child_by_field_name("value") is not None else None
+                return scan_js.resolve(spec, path, code.by.keys(), code.aliases) if spec else None
+    return None
+
+
+def _rr_component(code, f, v, lazy=None):
+    """(name, file) of a route's component: `<X />`, `X`, a lazy `const X = lazy(() => import(…))`, or
+    `Scenes.X.Component` where `Scenes` is `import * as Scenes` and X is such a lazy const there; `lazy: () =>
+    import(…)` when there is no component. (None, None) when there is none."""
+    name = _component_name(v)
+    if name:
+        return name, code.component_file(f, name) or _lazy_const(code, f, name)
+    u = _unwrap(v)
+    if u is not None and u.type == "member_expression":
+        parts = _text(u).split(".")
+        ns = next((scan_js.resolve(spec, f.path, code.by.keys(), code.aliases) for spec, names in f.raw_imports
+                   for imported, local in names if imported == "*" and local == parts[0]), None)
+        if ns and ns in code.by and len(parts) >= 2:
+            g = code.by[ns]
+            return _text(u), _lazy_const(code, g, parts[1]) or code.component_file(g, parts[1])
+        return _text(u), None
+    file = _rr_lazy(code, f, lazy)
+    return (None, file)
+
+
+def _rr_object(code, f, obj, parent, depth, seen):
+    props = {}
+    for p in obj.children:
+        if p.type == "pair":
+            props[_text(p.child_by_field_name("key")).strip("'\"")] = p.child_by_field_name("value")
+        elif p.type == "shorthand_property_identifier":
+            props[_text(p)] = p
+    if not ({"path", "element", "Component", "lazy", "children", "index"} & props.keys()):
+        return                                              # not a route object
+    paths, note = _rr_paths(code, f, parent, props.get("path"))
+    comp, file = _rr_component(code, f, props.get("element") or props.get("Component"), props.get("lazy"))
+    if comp or file or not paths:
+        yield from _rr_entries(f, paths, note, file, obj, comp)
+    if props.get("children") is not None:
+        yield from _rr_array(code, f, props["children"], tuple(paths), depth, seen)
+
+
+def _rr_array(code, f, v, parent, depth, seen):
+    """Route objects in an array expression: in place, a const, a function's return, spreads, `a.concat(b)`,
+    `cond ? a : b`, `cond && a`, `[...].filter(Boolean)`."""
+    while v is not None and v.type in ("parenthesized_expression", "as_expression", "satisfies_expression",
+                                       "non_null_expression") and v.named_children:
+        v = v.named_children[0]
+    if v is None:
+        return
+    key = (f.path, v.start_byte, v.end_byte, parent)
+    if key in seen or depth > 8:
+        return
+    seen = seen | {key}
+    t = v.type
+    if t == "array":
+        for c in v.named_children:
+            if c.type == "spread_element":
+                yield from _rr_array(code, f, c.named_children[0] if c.named_children else None, parent, depth, seen)
+            elif c.type == "object":
+                yield from _rr_object(code, f, c, parent, depth, seen)
+            elif c.type != "comment":
+                yield from _rr_array(code, f, c, parent, depth + 1, seen)    # a const holding one route, a helper call
+    elif t == "object":
+        yield from _rr_object(code, f, v, parent, depth, seen)
+    elif t == "ternary_expression":
+        for k in ("consequence", "alternative"):
+            yield from _rr_array(code, f, v.child_by_field_name(k), parent, depth, seen)
+    elif t == "binary_expression":
+        yield from _rr_array(code, f, v.child_by_field_name("right"), parent, depth, seen)
+    elif t == "identifier":
+        g, val = _const_decl(code, f, _text(v))
+        if g is None or val is None:
+            yield _rr_unread(f, v, f"routes in {_text(v)} (not found or from a package)")
+        else:
+            yield from _rr_array(code, g, val, parent, depth + 1, seen)
+    elif t == "member_expression":
+        obj, prop = v.child_by_field_name("object"), v.child_by_field_name("property")
+        g, val = _const_decl(code, f, _text(obj)) if obj is not None and obj.type == "identifier" else (None, None)
+        hit = next((pr.child_by_field_name("value") for pr in (val.children if val is not None and val.type == "object" else [])
+                    if pr.type == "pair" and _text(pr.child_by_field_name("key")).strip("'\"") == _text(prop)), None)
+        if hit is None:
+            yield _rr_unread(f, v, f"routes in {_text(v)[:60]} (not read)")
+        else:
+            yield from _rr_array(code, g, hit, parent, depth + 1, seen)
+    elif t == "call_expression":
+        fn, args = v.child_by_field_name("function"), v.child_by_field_name("arguments")
+        argv = args.named_children if args is not None else []
+        if fn is not None and fn.type == "member_expression":
+            meth = _text(fn.child_by_field_name("property"))
+            if meth in ("concat", "filter", "flat", "slice"):
+                yield from _rr_array(code, f, fn.child_by_field_name("object"), parent, depth, seen)
+                for a in (argv if meth == "concat" else []):
+                    yield from _rr_array(code, f, a, parent, depth, seen)
+                return
+        found = _func_returns(code, f, _text(fn)) if fn is not None and fn.type == "identifier" else None
+        if found is None:
+            yield _rr_unread(f, v, f"routes from {_text(fn)[:60] if fn is not None else 'a call'}(...) (not read)")
+            return
+        g, exprs = found
+        for e in exprs:
+            yield from _rr_array(code, g, e, parent, depth + 1, seen)
+    else:
+        yield _rr_unread(f, v, f"routes from {_text(v)[:60]} (not read)")
+
+
+def _rr_unread(f, v, note):
+    line = v.start_point[0] + 1
+    return RouteEntry("react-router", f"<{f.path}:{line}>", None, f.path, line, note)
+
+
+def _func_returns(code, f, name):
+    """(file, [returned expressions]) of a function `name` declared here or imported: every `return x` in its body
+    (not in nested functions), or the expression body of an arrow function. None when there is no such function."""
+    nested = ("function_declaration", "function_expression", "arrow_function", "method_definition", "function")
+    for path, name in _decl_sites(code, f, name):
+        tree = _tree(code, path)
+        for d in _walk(tree):
+            fn = None
+            if d.type == "function_declaration" and _text(d.child_by_field_name("name")) == name:
+                fn = d
+            elif d.type == "variable_declarator" and _text(d.child_by_field_name("name")) == name:
+                val = d.child_by_field_name("value")
+                fn = val if val is not None and val.type in ("arrow_function", "function_expression", "function") else None
+            if fn is None:
+                continue
+            body = fn.child_by_field_name("body")
+            if body is None:
+                return None
+            if body.type != "statement_block":
+                return code.by[path], [body]
+            out, stack = [], list(body.named_children)
+            while stack:
+                n = stack.pop()
+                if n.type == "return_statement" and n.named_children:
+                    out.append(n.named_children[0])
+                elif n.type not in nested:
+                    stack.extend(n.named_children)
+            return code.by[path], sorted(out, key=lambda n: n.start_byte)
+    return None
 
 
 # ---------------------------------------------------------------- grafana-routes
@@ -360,12 +528,32 @@ def _grafana_path(code, f, v) -> str:
     return (_string(v) if v is not None and v.type in ("string", "template_string") else None) or (_text(v) if v is not None else "")
 
 
+def _decl_sites(code, f, name):
+    """(path, declared name) where `name` as used in file `f` may be declared: `f` itself, then the file it is imported
+    from under its exported name (`import { a as b }` looks for `a`; re-exports through barrels are followed)."""
+    out = [(f.path, name)]
+    for spec, names in f.raw_imports:
+        for imported, local in names:
+            if local != name or imported in ("*",):
+                continue
+            tgt = scan_js.resolve(spec, f.path, code.by.keys(), code.aliases)
+            if tgt is None:
+                continue
+            if imported == "default":
+                out.append((tgt, name))
+            else:
+                out += [(h, imported) for h in (scan_js.origin(code.by, code.aliases, tgt, imported) or [tgt])]
+    return [(p, n) for p, n in out if p in code.by and (code.root / p).is_file()]
+
+
+def _tree(code, path):
+    return scan_js._parser(code.root / path).parse((code.root / path).read_bytes()).root_node
+
+
 def _const_decl(code, f, name):
     """(file, value node) of the top-level `const name = …` that `name` in file `f` stands for (here or imported)."""
-    for path in (f.path, code.component_file(f, name)):
-        if path is None or path not in code.by or not (code.root / path).is_file():
-            continue
-        tree = scan_js._parser(code.root / path).parse((code.root / path).read_bytes()).root_node
+    for path, name in _decl_sites(code, f, name):
+        tree = _tree(code, path)
         for d in _walk(tree):
             if d.type == "variable_declarator" and _text(d.child_by_field_name("name")) == name:
                 val = d.child_by_field_name("value")
@@ -378,10 +566,8 @@ def _const_decl(code, f, name):
 def _func_decl(code, f, name):
     """(file, [parameter names], returned expression node) of a function `name` (here or imported) whose body is one
     `return <expression>` (or an arrow function with an expression body). None when it is anything else."""
-    for path in (f.path, code.component_file(f, name)):
-        if path is None or path not in code.by or not (code.root / path).is_file():
-            continue
-        tree = scan_js._parser(code.root / path).parse((code.root / path).read_bytes()).root_node
+    for path, name in _decl_sites(code, f, name):
+        tree = _tree(code, path)
         for d in _walk(tree):
             fn = None
             if d.type == "function_declaration" and _text(d.child_by_field_name("name")) == name:
@@ -410,15 +596,37 @@ def _func_decl(code, f, name):
     return None
 
 
+MAX_VALUES = 4          # a path with more possible values than this is not read
+
+
 def _const_value(code, f, v, depth: int = 0, env: dict | None = None) -> str | None:
-    """The string a path expression always has: a literal, a template whose parts are constants, a `const` string, or
-    `X.Key` of a `const X = {Key: …}` object (optionally `as const`), here or imported. None when it is not constant."""
+    """The one string a path expression always has, or None (see `_const_values`)."""
+    got = _const_values(code, f, v, depth, env)
+    return got[0] if got and len(got) == 1 else None
+
+
+def _const_values(code, f, v, depth: int = 0, env: dict | None = None) -> list[str] | None:
+    """The strings a path expression can have: a literal, a template whose parts are constants, a `const` string,
+    `X.Key` of a `const X = {Key: …}` object (optionally `as const`), here or imported (under any import name), a call
+    to a function whose one return is such an expression, or `cond ? a : b` of two of these (both values). None when it
+    is not constant, or has more than MAX_VALUES values."""
     if v is None or depth > 6:
         return None
     while v.type in ("parenthesized_expression", "as_expression", "satisfies_expression") and v.named_children:
         v = v.named_children[0]
     if v.type == "string":
-        return _string(v)
+        return [_string(v)]
+    if v.type == "binary_expression" and v.child_by_field_name("operator") is not None \
+            and _text(v.child_by_field_name("operator")) == "+":
+        a = _const_values(code, f, v.child_by_field_name("left"), depth + 1, env)
+        b = _const_values(code, f, v.child_by_field_name("right"), depth + 1, env)
+        out = list(dict.fromkeys(x + y for x in a or [] for y in b or []))
+        return out if a is not None and b is not None and len(out) <= MAX_VALUES else None
+    if v.type == "ternary_expression":
+        a = _const_values(code, f, v.child_by_field_name("consequence"), depth + 1, env)
+        b = _const_values(code, f, v.child_by_field_name("alternative"), depth + 1, env)
+        out = list(dict.fromkeys((a or []) + (b or [])))
+        return out if a is not None and b is not None and len(out) <= MAX_VALUES else None
     if v.type == "call_expression":              # f('x'): the function's one returned expression, its parameters filled in
         fn, args = v.child_by_field_name("function"), v.child_by_field_name("arguments")
         if fn is None or fn.type != "identifier" or args is None:
@@ -428,26 +636,28 @@ def _const_value(code, f, v, depth: int = 0, env: dict | None = None) -> str | N
         if decl is None or None in vals or len(vals) < len(decl[1]):
             return None
         g, names, expr = decl
-        return _const_value(code, g, expr, depth + 1, dict(zip(names, vals)))
+        return _const_values(code, g, expr, depth + 1, dict(zip(names, vals)))
     if v.type == "template_string":
-        out = ""
+        outs = [""]
         for c in v.children:
             if c.type == "string_fragment":
-                out += _text(c)
+                outs = [o + _text(c) for o in outs]
             elif c.type == "template_substitution":
                 inner = next((x for x in c.children if x.is_named), None)
-                got = _const_value(code, f, inner, depth + 1, env)
+                got = _const_values(code, f, inner, depth + 1, env)
                 if got is None:
                     return None
-                out += got
+                outs = [o + g for o in outs for g in got]
+                if len(outs) > MAX_VALUES:
+                    return None
             elif c.type not in ("`",):
                 return None
-        return out
+        return outs
     if v.type == "identifier":
         if env and _text(v) in env:
-            return env[_text(v)]
+            return [env[_text(v)]]
         g, val = _const_decl(code, f, _text(v))
-        return _const_value(code, g, val, depth + 1) if g is not None else None
+        return _const_values(code, g, val, depth + 1) if g is not None else None
     if v.type == "member_expression":
         obj, prop = v.child_by_field_name("object"), v.child_by_field_name("property")
         if obj is None or prop is None or obj.type != "identifier":
@@ -457,7 +667,7 @@ def _const_value(code, f, v, depth: int = 0, env: dict | None = None) -> str | N
             return None
         for pr in val.children:
             if pr.type == "pair" and _text(pr.child_by_field_name("key")).strip("'\"") == _text(prop):
-                return _const_value(code, g, pr.child_by_field_name("value"), depth + 1)
+                return _const_values(code, g, pr.child_by_field_name("value"), depth + 1)
     return None
 
 
