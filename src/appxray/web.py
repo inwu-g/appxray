@@ -110,7 +110,7 @@ def export(ld) -> dict:
         features.append({
             "id": f.id, "name": f.name, "url": f.url, "source": source, "fallback": fallback,
             "description": desc.get(f.name, ""), "used": used, "appwide": appwide,
-            "pages": [{"route": s.route, "routes": s.routes, "file": s.file} for s in f.pages],
+            "pages": [{"route": s.route, "routes": s.routes, "url": s.url, "file": s.file} for s in f.pages],
             "sections": [{"name": n, "file": p} for n, p in f.sections],
             "own": _group(own, _folder),
             "shared": {k: sorted(v) for k, v in sorted(shared.items())},

@@ -19,7 +19,7 @@ change, so a pull request can show which features it touched.
 ![Opening the Home feature into its page and files](docs/map.gif)
 
 <sub>The map of [Bluesky's social-app](https://github.com/bluesky-social/social-app) (MIT) with no configuration, so every
-feature here is the URL fallback.</sub>
+feature here is the URL fallback, coloured by how shared its files are.</sub>
 
 ## Install
 
@@ -197,6 +197,10 @@ name it in your feature ontology or a group.
   thicker the more there are.
 - **Position** comes from a physics layout: features that share more files are pulled closer, and all features push
   each other apart. Only "close" means something; direction and exact distance do not.
+- **Colour** (switch it in the key at the bottom right): *how shared* runs from grey (the feature's files are its own)
+  to red (most are shared with 1–2 other features; the shared core is not counted). *App area* gives each first URL
+  part (`/settings`, `/admin`) a hue and each feature in it a shade. The map opens in app area when an area holds two
+  or more features, else in how shared: the URL fallback makes one feature per area, so there it would say nothing.
 - **Click a feature** to open it: its pages (purple) and the files only it uses (its colour) appear inside its
   circle, with arrows for *renders*, *calls a hook from* and *imports*. Open two features to see the files they share
   between them.

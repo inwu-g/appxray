@@ -69,14 +69,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 svg#web { display: block; width: 100%; height: min(76vh, 860px); min-height: 440px; cursor: grab; touch-action: none; }
 svg#web:active { cursor: grabbing; }
 .colorkey { position: absolute; right: 12px; bottom: 10px; max-width: 46%; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; opacity: .94; }
-.colorkey .sub { margin-bottom: 4px; }
+.colorkey .sub { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.colorkey select { font: inherit; text-transform: none; letter-spacing: 0; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; cursor: pointer; }
 .colorkey ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .colorkey li { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px; }
 .colorkey .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .colorkey .ramp { height: 8px; border-radius: 4px; margin: 2px 0; }
 .colorkey .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--mute); gap: 12px; }
 .colorkey .note { margin-top: 4px; font-size: 11px; }
-select.btn { padding: 5px 6px; }
 .hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--mute); pointer-events: none; }
 
 /* graph marks */
@@ -177,14 +177,14 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
         <button class="btn" id="flags" type="button" aria-pressed="false">Cluster check</button>
         <button class="btn" id="edit" type="button" aria-pressed="false">Edit features</button>
         <label class="tog"><input type="checkbox" id="spokes"> core links</label>
-        <label class="tog">color by <select class="btn" id="colorby" aria-label="What feature colors show">
-          <option value="area">app area</option><option value="tangle">how shared</option></select></label>
         <span class="grow"></span>
         <button class="btn" id="collapse" type="button">Close all</button>
         <button class="btn" id="fit" type="button">Fit</button>
       </div>
       <svg id="web" role="img" aria-label="Graph of the app's features; each opens into its pages and files"></svg>
-      <div class="colorkey" id="colorkey" aria-live="polite"></div>
+      <div class="colorkey"><label class="sub">color by <select id="colorby" aria-label="What feature colors show">
+        <option value="area">app area</option><option value="tangle">how shared</option></select></label>
+        <div id="colorkey" aria-live="polite"></div></div>
       <div class="hint">Click a feature to open it · scroll to zoom · drag to pan · drag a node to move it</div>
     </div>
     <aside class="panel" id="panel" aria-live="polite"></aside>
@@ -197,7 +197,7 @@ text { font-family: var(--sans); fill: var(--fg); paint-order: stroke; stroke: v
 const ORIG = JSON.parse(document.getElementById("appxray-data").textContent);
 let APP = null;        // the running map: { snapshot(), stop() }
 let EDIT = null;       // edit mode: [{ name, description, pages: [page file] }], or null
-let COLOR_BY = "area"; // what feature colors show: "area" (first URL segment) or "tangle" (share of files shared with 1–2 others)
+let COLOR_BY = null;   // what feature colors show: "area" (first URL segment) or "tangle" (share of files shared with 1–2 others); null = pick per map
 
 // Draws the map for data D. ST carries what survives a redraw: node positions, zoom, open features, edit mode.
 function boot(D, ST = {}) {
@@ -283,13 +283,11 @@ function boot(D, ST = {}) {
   const AREA_HUES = d3.schemeTableau10.filter(c => c !== "#bab0ac");
   const nOwn = f => Object.values(f.own).flat().length, nFew = f => Object.values(f.shared).flat().length;
   const tangleOf = f => { const o = nOwn(f), s = nFew(f); return o + s ? s / (o + s) : null; };
-  const areaOf = f => {
+  const seg1 = u => { const s = typeof u === "string" && u.startsWith("/") && u.split("/").find(x => x && !/^[:\[$(*_]/.test(x)); return s ? "/" + s : null; };
+  const areaOf = f => {         // page URLs only: a React Navigation route is a screen name, not a URL
     const n = {};
-    for (const s of f.pages) for (const r of (s.routes && s.routes.length ? s.routes : [s.route])) {
-      const seg = String(r || "").split("/").find(x => x && !/^[:\[$(*_]/.test(x));
-      if (seg) n["/" + seg] = (n["/" + seg] || 0) + 1;
-    }
-    return Object.entries(n).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] || null;
+    for (const s of f.pages) { const a = seg1(s.url); if (a) n[a] = (n[a] || 0) + 1; }
+    return Object.entries(n).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] || seg1(f.url);
   };
   const area = Object.fromEntries(D.features.map(f => [f.name, areaOf(f)]));
   const areaStats = {};       // ranked on the unedited map, so hues stay put while editing
@@ -306,7 +304,9 @@ function boot(D, ST = {}) {
     const base = a ? areaHue[a] : OTHER, t = fs.length < 2 ? .5 : i / (fs.length - 1);
     areaColor[f.name] = d3.interpolateLab(d3.color(base).darker(.55), d3.color(base).brighter(.55))(t);
   });
-  const tangleRamp = d3.interpolateLab("#9aa3ad", "#d7263d");
+  const tangleRamp = d3.piecewise(d3.interpolateLab, ["#a9b0b8", "#eea08f", "#d7263d", "#8f0a22"]);
+  // an area that holds one feature says nothing the label doesn't (the URL fallback makes one feature per area)
+  if (!COLOR_BY) COLOR_BY = [...d3.group(D.features, f => area[f.name] || "").entries()].some(([a, fs]) => a && fs.length > 1) ? "area" : "tangle";
   const colorOf = {};
   const setColors = () => D.features.forEach(f => {
     const t = tangleOf(f);
@@ -316,8 +316,7 @@ function boot(D, ST = {}) {
   function drawLegend() {
     const L = $("colorkey");
     if (COLOR_BY === "tangle") {
-      L.replaceChildren(h("div", { class: "sub" }, "color: how shared"),
-        h("div", { class: "ramp", style: `background: linear-gradient(90deg, ${d3.range(0, 1.01, .25).map(t => d3.color(tangleRamp(t)).formatHex()).join(", ")})` }),
+      L.replaceChildren(h("div", { class: "ramp", style: `background: linear-gradient(90deg, ${d3.range(0, 1.01, .25).map(t => d3.color(tangleRamp(t)).formatHex()).join(", ")})` }),
         h("div", { class: "ends" }, h("span", {}, "0% · files are its own"), h("span", {}, "100% · shared with 1–2 others")),
         h("div", { class: "note mute" }, "Files from the shared core (4+ features) are not counted."));
       return;
@@ -325,9 +324,8 @@ function boot(D, ST = {}) {
     const shown = areaRank.filter(a => byArea.has(a));
     const items = shown.map(a => [a, areaHue[a], byArea.get(a).length]);
     if (byArea.has(null)) items.push(["other", OTHER, byArea.get(null).length]);
-    const solo = items.length && items.every(([, , n]) => n === 1) && D.features.length > 1;
-    L.replaceChildren(h("div", { class: "sub" }, "color: app area"),
-      h("ul", {}, items.map(([a, c, n]) => h("li", { title: `${n} feature${n === 1 ? "" : "s"}` }, h("span", { class: "sw", style: "background:" + c }), a))),
+    const solo = shown.length > 1 && shown.every(a => byArea.get(a).length === 1);
+    L.replaceChildren(h("ul", {}, items.map(([a, c, n]) => h("li", { title: `${n} feature${n === 1 ? "" : "s"}` }, h("span", { class: "sw", style: "background:" + c }), a))),
       h("div", { class: "note mute" }, solo
         ? "Each area holds one feature: the fallback grouping already splits features by URL area."
         : `Area = first part of the URL. Shades tell features in an area apart.${areaRank.length > AREA_MAX ? ` Areas past the ${AREA_MAX} largest are grey.` : ""}`));
